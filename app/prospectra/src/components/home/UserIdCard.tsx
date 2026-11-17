@@ -1,5 +1,6 @@
 import { StyleSheet } from "react-native";
-import { GestureDetector } from "react-native-gesture-handler";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { scheduleOnRN } from "react-native-worklets";
 import Animated from "react-native-reanimated";
 
 import { CardFront } from "./CardFront";
@@ -31,8 +32,17 @@ export function UserIdCard({
   onNavigate,
   colors,
 }: UserIdCardProps) {
+  const tapGesture = Gesture.Tap()
+    .maxDuration(250)
+    .onEnd(() => {
+      "worklet";
+      scheduleOnRN(onNavigate);
+    });
+
+  const composedGesture = Gesture.Race(panGesture, tapGesture);
+
   return (
-    <GestureDetector gesture={panGesture}>
+    <GestureDetector gesture={composedGesture}>
       <Animated.View
         accessible
         accessibilityRole="button"

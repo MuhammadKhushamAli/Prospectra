@@ -33,6 +33,7 @@ import {
 
 import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
+import { checkUserOnboardingStatus } from "../../services/onboardingService";
 import {
   ensureMobileNotificationPermissions,
   fetchProspectingData,
@@ -151,7 +152,24 @@ export default function ProspectingScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      loadData();
+      let isMounted = true;
+      async function guardAndLoad() {
+        try {
+          const status = await checkUserOnboardingStatus();
+          if (!isMounted) return;
+          if (status.targetRoute !== "/home") {
+            router.replace(status.targetRoute as any);
+            return;
+          }
+          await loadData();
+        } catch {
+          if (isMounted) router.replace("/auth");
+        }
+      }
+      guardAndLoad();
+      return () => {
+        isMounted = false;
+      };
     }, [loadData]),
   );
 
@@ -410,6 +428,16 @@ export default function ProspectingScreen() {
 
   const handleInitiateCompanyFinder = async () => {
     if (isFindingCompanies) return;
+    try {
+      const status = await checkUserOnboardingStatus();
+      if (status.targetRoute !== "/home") {
+        router.replace(status.targetRoute as any);
+        return;
+      }
+    } catch {
+      router.replace("/profile-setup");
+      return;
+    }
     setIsFindingCompanies(true);
 
     try {

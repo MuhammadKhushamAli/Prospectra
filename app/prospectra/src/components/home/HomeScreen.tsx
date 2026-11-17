@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -22,6 +23,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { ShieldAlert, Sparkles } from "lucide-react-native";
 
 import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
@@ -31,6 +33,7 @@ import { checkUserOnboardingStatus } from "../../services/onboardingService";
 import { formatDisplayName, isProfileComplete } from "../../services/profileService";
 import { fetchUserIdCardProfile } from "../../helpers/home/homeCardHelpers";
 import type { UserIdCardProfile } from "../../types/profile";
+import type { UserOnboardingStatus } from "../../types/onboarding";
 import { CardSkeleton } from "./CardSkeleton";
 import { UserIdCard } from "./UserIdCard";
 import { TeamManagementButton } from "./TeamManagementButton";
@@ -40,6 +43,8 @@ export default function HomeScreen() {
   const { width: screenWidth } = useWindowDimensions();
 
   const [profile, setProfile] = useState<UserIdCardProfile | null>(null);
+  const [onboardingStatus, setOnboardingStatus] =
+    useState<UserOnboardingStatus | null>(null);
   const [isFounder, setIsFounder] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -97,15 +102,28 @@ export default function HomeScreen() {
     };
   }, [isLoading, idleSwipeX, startIdleLeftSwipeAnimation]);
 
-  const complete = isProfileComplete(profile);
+  const complete =
+    isProfileComplete(profile) &&
+    onboardingStatus?.hasProfile !== false &&
+    onboardingStatus?.hasProjects !== false &&
+    onboardingStatus?.hasTargetIndustries !== false;
 
-  const navigateFromCard = useCallback(() => {
-    if (isProfileComplete(profile)) {
+  const handleStartProspecting = useCallback(async () => {
+    try {
+      const status = await checkUserOnboardingStatus();
+      if (status.targetRoute !== "/home") {
+        router.push(status.targetRoute as any);
+        return;
+      }
       router.push("/prospecting" as any);
-    } else {
+    } catch {
       router.push("/profile-setup");
     }
-  }, [profile]);
+  }, []);
+
+  const navigateFromCard = useCallback(() => {
+    void handleStartProspecting();
+  }, [handleStartProspecting]);
 
   useFocusEffect(
     useCallback(() => {
@@ -120,6 +138,7 @@ export default function HomeScreen() {
         try {
           const onboarding = await checkUserOnboardingStatus();
           if (!isMounted) return;
+          setOnboardingStatus(onboarding);
           if (onboarding.targetRoute !== "/home") {
             router.replace(onboarding.targetRoute as any);
             return;
@@ -156,7 +175,11 @@ export default function HomeScreen() {
 
           setIsFounder(memberData?.role === "founder");
 
-          const nowComplete = isProfileComplete(fetchedProfile);
+          const nowComplete =
+            isProfileComplete(fetchedProfile) &&
+            onboarding.hasProfile !== false &&
+            onboarding.hasProjects !== false &&
+            onboarding.hasTargetIndustries !== false;
 
           if (wasIncompleteRef.current === null) {
             // Initial mount: start on front (0deg) if complete, or flipped on back (180deg) if incomplete
@@ -349,6 +372,57 @@ export default function HomeScreen() {
               </Text>
             </Animated.View>
 
+            {/* Start Prospecting / Complete Profile Action Button */}
+            <View style={styles.actionWrap}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  complete
+                    ? "Start Prospecting"
+                    : "Complete profile to start prospecting"
+                }
+                onPress={handleStartProspecting}
+                style={({ pressed }) => [
+                  styles.prospectingBtn,
+                  {
+                    backgroundColor: complete
+                      ? colors.primary
+                      : colors.surfaceElevated,
+                    borderColor: complete
+                      ? colors.primary
+                      : colors.border,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                {complete ? (
+                  <Sparkles
+                    size={16}
+                    color={colors.onPrimary}
+                    strokeWidth={2}
+                  />
+                ) : (
+                  <ShieldAlert
+                    size={16}
+                    color={colors.cardAccent}
+                    strokeWidth={2}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.prospectingBtnText,
+                    {
+                      color: complete ? colors.onPrimary : colors.text,
+                    },
+                  ]}
+                >
+                  {complete
+                    ? "Start Prospecting"
+                    : "Complete Profile to Prospect"}
+                </Text>
+              </Pressable>
+            </View>
+
             {isFounder && (
               <TeamManagementButton
                 onPress={() => router.push("/admin" as any)}
@@ -386,5 +460,26 @@ const styles = StyleSheet.create({
     fontSize: tokens.fontSize.sm,
     letterSpacing: 0.4,
     lineHeight: 20,
+  },
+  actionWrap: {
+    width: "100%",
+    maxWidth: 320,
+  },
+  prospectingBtn: {
+    height: 48,
+    borderRadius: tokens.radius.md,
+    borderWidth: 1.5,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: tokens.spacing.sm,
+    paddingHorizontal: tokens.spacing.lg,
+    ...tokens.shadow.md,
+  },
+  prospectingBtnText: {
+    fontFamily: "DMSansSemiBold",
+    fontSize: tokens.fontSize.md,
+    lineHeight: 22,
+    letterSpacing: 0.2,
   },
 });

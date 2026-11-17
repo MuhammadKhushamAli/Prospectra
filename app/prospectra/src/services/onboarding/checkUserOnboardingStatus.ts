@@ -7,10 +7,26 @@ import { resolveUserOrgMembership } from "./resolveUserOrgMembership";
 import { fetchUserHeadline } from "./fetchUserHeadline";
 import { getVerificationCompletionStatus } from "./isDomainVerified";
 import { adminService } from "../adminService";
+import {
+  fetchProfileFullNameFromDb,
+  fetchUserSkillNames,
+} from "../profileService";
+import { fetchUserProjects } from "../projectService";
+import { fetchUserTargetIndustryNames } from "../targetIndustryService";
 
 /**
  * Evaluates the full onboarding checklist for an authenticated user,
- * maintaining targetRoute, headline, and company name (orgName).
+ * maintaining targetRoute, headline, company name (orgName), and completeness flags.
+ *
+ * Sequence:
+ * 1. /auth (no session)
+ * 2. /organization-registration (no org)
+ * 3. /domain-verification (founder & unverified domain)
+ * 4. /email-verification (founder & unverified email)
+ * 5. /profile-setup (missing headline, skills, or full name)
+ * 6. /projects (missing user portfolio projects)
+ * 7. /target-industries (missing user target industries)
+ * 8. /home (all prerequisites complete)
  */
 export async function checkUserOnboardingStatus(): Promise<UserOnboardingStatus> {
   try {
@@ -58,55 +74,135 @@ export async function checkUserOnboardingStatus(): Promise<UserOnboardingStatus>
         orgName: null,
         isDomainVerified: false,
         isEmailVerified: false,
+        hasProfile: false,
+        hasProjects: false,
+        hasTargetIndustries: false,
       };
     }
 
-    // 2. Fetch user's professional headline
-    const headline = await fetchUserHeadline(supabase, userId);
+    // 2. Domain & Email verification checks for founder / owner
+    // (Invited members bypass domain & email verification)
+    let domainVerified = true;
+    let emailVerified = true;
 
-    // Invited member bypasses organization registration, domain verification, and email verification.
-    // They only need to fill in remaining profile details (name, headline) in profile-setup.
-    if (isMember) {
+    if (!isMember) {
+      const verification = await getVerificationCompletionStatus(
+        supabase,
+        orgId,
+      );
+      domainVerified = verification.domainVerified;
+      emailVerified = verification.emailVerified;
+
+      if (!domainVerified) {
+        return {
+          targetRoute: "/domain-verification",
+          headline: null,
+          orgName,
+          isDomainVerified: false,
+          isEmailVerified: false,
+          hasProfile: false,
+          hasProjects: false,
+          hasTargetIndustries: false,
+        };
+      }
+
+      if (!emailVerified) {
+        return {
+          targetRoute: "/email-verification",
+          headline: null,
+          orgName,
+          isDomainVerified: true,
+          isEmailVerified: false,
+          hasProfile: false,
+          hasProjects: false,
+          hasTargetIndustries: false,
+        };
+      }
+    }
+
+    // 3. Profile Setup check (Headline, Skills, Full Name)
+    const headline = await fetchUserHeadline(supabase, userId).catch(() => null);
+    const skills = await fetchUserSkillNames(supabase, userId).catch(() => []);
+    const dbFullName = await fetchProfileFullNameFromDb(supabase, userId).catch(
+      () => null,
+    );
+    const fullName =
+      dbFullName ||
+      (userData.user.user_metadata?.full_name as string) ||
+      (userData.user.user_metadata?.display_name as string) ||
+      null;
+
+    const hasProfile = Boolean(
+      headline &&
+        headline.trim().length > 0 &&
+        skills &&
+        skills.length > 0 &&
+        fullName &&
+        fullName.trim().length > 0,
+    );
+
+    if (!hasProfile) {
       return {
-        targetRoute: headline ? "/home" : "/profile-setup",
+        targetRoute: "/profile-setup",
         headline,
         orgName,
-        isDomainVerified: true,
-        isEmailVerified: true,
+        isDomainVerified: domainVerified,
+        isEmailVerified: emailVerified,
+        hasProfile: false,
+        hasProjects: false,
+        hasTargetIndustries: false,
       };
     }
 
-    // 3. Domain & Email verification checks for founder / owner
-    const { domainVerified, emailVerified } =
-      await getVerificationCompletionStatus(supabase, orgId);
+    // 4. Projects Showcase check
+    const projects = await fetchUserProjects(userId, orgId).catch(() => []);
+    const hasProjects = Boolean(projects && projects.length > 0);
 
-    if (!domainVerified) {
+    if (!hasProjects) {
       return {
-        targetRoute: "/domain-verification",
+        targetRoute: "/projects",
         headline,
         orgName,
-        isDomainVerified: false,
-        isEmailVerified: false,
+        isDomainVerified: domainVerified,
+        isEmailVerified: emailVerified,
+        hasProfile: true,
+        hasProjects: false,
+        hasTargetIndustries: false,
       };
     }
 
-    if (!emailVerified) {
+    // 5. Target Industries check
+    const targetIndustries = await fetchUserTargetIndustryNames(
+      supabase,
+      userId,
+    ).catch(() => []);
+    const hasTargetIndustries = Boolean(
+      targetIndustries && targetIndustries.length > 0,
+    );
+
+    if (!hasTargetIndustries) {
       return {
-        targetRoute: "/email-verification",
+        targetRoute: "/target-industries",
         headline,
         orgName,
-        isDomainVerified: true,
-        isEmailVerified: false,
+        isDomainVerified: domainVerified,
+        isEmailVerified: emailVerified,
+        hasProfile: true,
+        hasProjects: true,
+        hasTargetIndustries: false,
       };
     }
 
-    // 4. Completed onboarding -> route to /home
+    // 6. Fully completed onboarding -> route to /home
     return {
       targetRoute: "/home",
       headline,
       orgName,
-      isDomainVerified: true,
-      isEmailVerified: true,
+      isDomainVerified: domainVerified,
+      isEmailVerified: emailVerified,
+      hasProfile: true,
+      hasProjects: true,
+      hasTargetIndustries: true,
     };
   } catch (error) {
     console.error("Error checking onboarding status:", error);

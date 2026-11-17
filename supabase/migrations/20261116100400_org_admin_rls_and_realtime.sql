@@ -29,39 +29,17 @@ $$;
 GRANT EXECUTE ON FUNCTION public.is_org_founder(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_org_founder(UUID, UUID) TO service_role;
 
--- 1. RLS on org_approvals
-ALTER TABLE public.org_approvals ENABLE ROW LEVEL SECURITY;
+-- 1. Disable RLS on org_approvals
+DROP POLICY IF EXISTS "Owners can view org approvals, requesters can view their own" ON public.org_approvals;
+ALTER TABLE public.org_approvals DISABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Owners can view org approvals, requesters can view their own"
-    ON public.org_approvals
-    FOR SELECT
-    TO authenticated
-    USING (
-        auth.uid() = (SELECT owner_id FROM public.organizations WHERE id = org_id)
-        OR requested_by = auth.uid()
-    );
+-- 2. Disable RLS on org_activity_events
+DROP POLICY IF EXISTS "Founders can view org activity events" ON public.org_activity_events;
+ALTER TABLE public.org_activity_events DISABLE ROW LEVEL SECURITY;
 
--- 2. RLS on org_activity_events
-ALTER TABLE public.org_activity_events ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "Founders can view org activity events"
-    ON public.org_activity_events
-    FOR SELECT
-    TO authenticated
-    USING (
-        public.is_org_founder(org_id, auth.uid())
-    );
-
--- 3. RLS on organization_invites
-ALTER TABLE public.organization_invites ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "Founders can view organization invites"
-    ON public.organization_invites
-    FOR SELECT
-    TO authenticated
-    USING (
-        public.is_org_founder(org_id, auth.uid())
-    );
+-- 3. Disable RLS on organization_invites
+DROP POLICY IF EXISTS "Founders can view organization invites" ON public.organization_invites;
+ALTER TABLE public.organization_invites DISABLE ROW LEVEL SECURITY;
 
 -- 4. Enable Realtime Publications
 DO $$

@@ -8,6 +8,9 @@ interface UserOnboardingStatus {
   orgName: string | null;
   isDomainVerified?: boolean;
   isEmailVerified?: boolean;
+  hasProfile?: boolean;
+  hasProjects?: boolean;
+  hasTargetIndustries?: boolean;
 }
 
 export type { tOnboardingRoute, UserOnboardingStatus };

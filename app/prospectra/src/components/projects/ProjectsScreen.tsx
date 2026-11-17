@@ -13,6 +13,7 @@ import { router, useFocusEffect } from "expo-router";
 import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
 import { getSupabaseClient } from "../../config/supabaseClient";
+import { checkUserOnboardingStatus } from "../../services/onboardingService";
 import { getProfileFromSupabase } from "../../services/profileService";
 import {
   extractGithubUsername,
@@ -62,6 +63,17 @@ export default function ProjectsScreen() {
 
       async function initializeScreen() {
         try {
+          const status = await checkUserOnboardingStatus();
+          if (!isMounted) return;
+          if (
+            status.targetRoute !== "/projects" &&
+            status.targetRoute !== "/target-industries" &&
+            status.targetRoute !== "/home"
+          ) {
+            router.replace(status.targetRoute as any);
+            return;
+          }
+
           const supabase = getSupabaseClient();
           const { data: sessionData, error: sessionErr } =
             await supabase.auth.getSession();
@@ -219,6 +231,14 @@ export default function ProjectsScreen() {
 
   // Submit and save projects to Supabase database
   const handleSubmitProjects = async () => {
+    if (projects.length === 0) {
+      setNotification({
+        variant: notificationVariant.error,
+        message: "Please add at least one project before continuing.",
+      });
+      return;
+    }
+
     if (!userId || !orgId) {
       router.replace("/target-industries" as any);
       return;
@@ -245,6 +265,14 @@ export default function ProjectsScreen() {
   };
 
   const handleSkip = () => {
+    if (projects.length === 0) {
+      setNotification({
+        variant: notificationVariant.error,
+        message:
+          "Projects are required to complete setup and unlock prospecting. Please add at least one project.",
+      });
+      return;
+    }
     router.replace("/target-industries" as any);
   };
 
@@ -311,7 +339,7 @@ export default function ProjectsScreen() {
             onSubmit={handleSubmitProjects}
             onSkip={handleSkip}
             isLoading={isSaving}
-            canSubmit={true}
+            canSubmit={projects.length > 0}
           />
         </ScrollView>
       </KeyboardAvoidingView>

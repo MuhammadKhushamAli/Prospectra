@@ -46,10 +46,8 @@ export default function TargetIndustriesScreen() {
           const status = await checkUserOnboardingStatus();
           if (!isMounted) return;
           if (
-            status.targetRoute === "/auth" ||
-            status.targetRoute === "/organization-registration" ||
-            status.targetRoute === "/domain-verification" ||
-            status.targetRoute === "/email-verification"
+            status.targetRoute !== "/target-industries" &&
+            status.targetRoute !== "/home"
           ) {
             router.replace(status.targetRoute as any);
             return;
@@ -113,11 +111,24 @@ export default function TargetIndustriesScreen() {
   };
 
   const handleBackToProfile = () => {
-    router.replace("/profile-setup");
+    router.replace("/projects" as any);
   };
 
-  const handleBackToDashboard = () => {
-    router.replace("/home");
+  const handleBackToDashboard = async () => {
+    try {
+      const status = await checkUserOnboardingStatus();
+      if (status.targetRoute !== "/home") {
+        setNotification({
+          variant: notificationVariant.error,
+          message:
+            "Please select and save at least one target industry to complete setup.",
+        });
+        return;
+      }
+      router.replace("/home");
+    } catch {
+      router.replace("/home");
+    }
   };
 
   const handleSignOut = async () => {

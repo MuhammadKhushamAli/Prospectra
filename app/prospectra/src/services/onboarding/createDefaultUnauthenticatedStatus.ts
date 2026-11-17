@@ -10,5 +10,8 @@ export function createDefaultUnauthenticatedStatus(): UserOnboardingStatus {
     orgName: null,
     isDomainVerified: false,
     isEmailVerified: false,
+    hasProfile: false,
+    hasProjects: false,
+    hasTargetIndustries: false,
   };
 }
