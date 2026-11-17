@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -23,7 +22,6 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { ShieldAlert, Sparkles } from "lucide-react-native";
 
 import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
@@ -372,57 +370,6 @@ export default function HomeScreen() {
               </Text>
             </Animated.View>
 
-            {/* Start Prospecting / Complete Profile Action Button */}
-            <View style={styles.actionWrap}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  complete
-                    ? "Start Prospecting"
-                    : "Complete profile to start prospecting"
-                }
-                onPress={handleStartProspecting}
-                style={({ pressed }) => [
-                  styles.prospectingBtn,
-                  {
-                    backgroundColor: complete
-                      ? colors.primary
-                      : colors.surfaceElevated,
-                    borderColor: complete
-                      ? colors.primary
-                      : colors.border,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                {complete ? (
-                  <Sparkles
-                    size={16}
-                    color={colors.onPrimary}
-                    strokeWidth={2}
-                  />
-                ) : (
-                  <ShieldAlert
-                    size={16}
-                    color={colors.cardAccent}
-                    strokeWidth={2}
-                  />
-                )}
-                <Text
-                  style={[
-                    styles.prospectingBtnText,
-                    {
-                      color: complete ? colors.onPrimary : colors.text,
-                    },
-                  ]}
-                >
-                  {complete
-                    ? "Start Prospecting"
-                    : "Complete Profile to Prospect"}
-                </Text>
-              </Pressable>
-            </View>
-
             {isFounder && (
               <TeamManagementButton
                 onPress={() => router.push("/admin" as any)}
@@ -460,26 +407,5 @@ const styles = StyleSheet.create({
     fontSize: tokens.fontSize.sm,
     letterSpacing: 0.4,
     lineHeight: 20,
-  },
-  actionWrap: {
-    width: "100%",
-    maxWidth: 320,
-  },
-  prospectingBtn: {
-    height: 48,
-    borderRadius: tokens.radius.md,
-    borderWidth: 1.5,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: tokens.spacing.sm,
-    paddingHorizontal: tokens.spacing.lg,
-    ...tokens.shadow.md,
-  },
-  prospectingBtnText: {
-    fontFamily: "DMSansSemiBold",
-    fontSize: tokens.fontSize.md,
-    lineHeight: 22,
-    letterSpacing: 0.2,
   },
 });

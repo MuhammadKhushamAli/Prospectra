@@ -16,6 +16,7 @@ from app.utils.constants.db_tables import (
     COMPANY_DB_COLUMNS,
     CONTACTS_TABLE,
 )
+from app.utils.helpers.state_helpers import extract_org_and_user_from_state
 from app.utils.helpers.time_helpers import utc_now_iso
 
 logger = get_node_logger("store_to_db")
@@ -38,9 +39,10 @@ async def store_to_db_node(state: GraphState) -> Dict[str, Any]:
         supabase = await get_supabase_client()
         now_iso = utc_now_iso()
 
+        _, discovered_by_user_id = extract_org_and_user_from_state(state)
         company_records = build_company_db_records(
             accepted_companies=accepted_companies,
-            discovered_by_user_id=state.get("user_id"),
+            discovered_by_user_id=discovered_by_user_id or None,
         )
         if company_records:
             domain_to_id = await upsert_companies_and_resolve_ids(

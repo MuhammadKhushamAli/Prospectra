@@ -69,40 +69,6 @@ export default function CompanyDetailModal({
     [company?.id, company?.domain, company?.emails, company?.raw_signals],
   );
 
-  const [selectedEmails, setSelectedEmails] = useState<Set<string>>(new Set());
-
-  // Automatically select all available emails whenever the company changes or modal opens
-  useEffect(() => {
-    if (availableEmails.length > 0) {
-      setSelectedEmails(new Set(availableEmails.map((e: SelectableCompanyEmail) => e.email)));
-    } else {
-      setSelectedEmails(new Set());
-    }
-  }, [availableEmails]);
-
-  const isAllSelected =
-    availableEmails.length > 0 && selectedEmails.size === availableEmails.length;
-
-  const handleToggleSelectAll = () => {
-    if (isAllSelected) {
-      setSelectedEmails(new Set());
-    } else {
-      setSelectedEmails(new Set(availableEmails.map((e: SelectableCompanyEmail) => e.email)));
-    }
-  };
-
-  const handleToggleEmail = (emailStr: string) => {
-    setSelectedEmails((prev) => {
-      const next = new Set(prev);
-      if (next.has(emailStr)) {
-        next.delete(emailStr);
-      } else {
-        next.add(emailStr);
-      }
-      return next;
-    });
-  };
-
   if (!company) return null;
 
   const isPending =
@@ -111,10 +77,10 @@ export default function CompanyDetailModal({
     company.status === "enriched";
 
   const handleAccept = async () => {
-    if (!onAcceptCompany || isAccepting || isRejecting || selectedEmails.size === 0) return;
+    if (!onAcceptCompany || isAccepting || isRejecting) return;
     try {
       setIsAccepting(true);
-      await onAcceptCompany(company, Array.from(selectedEmails));
+      await onAcceptCompany(company);
     } finally {
       setIsAccepting(false);
     }
@@ -460,8 +426,8 @@ export default function CompanyDetailModal({
                   </View>
                 </View>
 
-                {/* Email Recipients Selection */}
-                {onAcceptCompany ? (
+                {/* Identified Contacts Information */}
+                {availableEmails.length > 0 ? (
                   <View style={styles.recipientSection}>
                     <View style={styles.recipientHeaderRow}>
                       <View style={styles.recipientTitleWrap}>
@@ -473,136 +439,62 @@ export default function CompanyDetailModal({
                         <Text
                           style={[styles.recipientTitle, { color: colors.text }]}
                         >
-                          Outreach Recipients
+                          Identified Contacts ({availableEmails.length})
                         </Text>
                       </View>
-
-                      {/* Select All Toggle Button */}
-                      {availableEmails.length > 0 ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={handleToggleSelectAll}
-                          hitSlop={6}
-                          style={styles.selectAllBtn}
-                        >
-                          <Text
-                            style={[
-                              styles.selectAllBtnText,
-                              { color: colors.primary },
-                            ]}
-                          >
-                            {isAllSelected ? "Deselect All" : "Select All"}
-                          </Text>
-                        </Pressable>
-                      ) : null}
                     </View>
 
-                    {/* Email Checkbox Options List */}
-                    {availableEmails.length > 0 ? (
-                      <View style={styles.recipientList}>
-                        {availableEmails.map((item: SelectableCompanyEmail) => {
-                          const isSelected = selectedEmails.has(item.email);
-                          return (
-                            <Pressable
-                              key={item.email}
-                              accessibilityRole="checkbox"
-                              accessibilityState={{ checked: isSelected }}
-                              onPress={() => handleToggleEmail(item.email)}
-                              style={[
-                                styles.recipientOptionRow,
-                                {
-                                  backgroundColor: isSelected
-                                    ? colors.surface
-                                    : colors.surfaceElevated,
-                                  borderColor: isSelected
-                                    ? colors.primary
-                                    : colors.border,
-                                },
-                              ]}
-                            >
-                              <View
-                                style={[
-                                  styles.checkboxBox,
-                                  {
-                                    borderColor: isSelected
-                                      ? colors.primary
-                                      : colors.border,
-                                    backgroundColor: isSelected
-                                      ? colors.primary
-                                      : "transparent",
-                                  },
-                                ]}
-                              >
-                                {isSelected && (
-                                  <Check
-                                    size={11}
-                                    color={colors.onPrimary}
-                                    strokeWidth={2.5}
-                                  />
-                                )}
-                              </View>
-
-                              <View style={styles.recipientInfo}>
-                                <Text
-                                  style={[
-                                    styles.recipientEmailText,
-                                    {
-                                      color: isSelected
-                                        ? colors.text
-                                        : colors.textSecondary,
-                                    },
-                                  ]}
-                                  numberOfLines={1}
-                                >
-                                  {item.email}
-                                </Text>
-                                {item.name || item.role ? (
-                                  <Text
-                                    style={[
-                                      styles.recipientRoleText,
-                                      { color: colors.textMuted },
-                                    ]}
-                                    numberOfLines={1}
-                                  >
-                                    {item.name ? `${item.name} • ` : ""}
-                                    {item.role || "Contact"}
-                                  </Text>
-                                ) : null}
-                              </View>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    ) : null}
-
-                    {/* Validation Warning if 0 selected */}
-                    {selectedEmails.size === 0 ? (
-                      <View
-                        style={[
-                          styles.validationWarningRow,
-                          {
-                            backgroundColor: colors.errorSoft,
-                            borderColor: colors.errorBorder,
-                          },
-                        ]}
-                      >
-                        <AlertCircle
-                          size={13}
-                          color={colors.error}
-                          strokeWidth={1.75}
-                        />
-                        <Text
+                    <View style={styles.recipientList}>
+                      {availableEmails.map((item: SelectableCompanyEmail) => (
+                        <View
+                          key={item.email}
                           style={[
-                            styles.validationWarningText,
-                            { color: colors.error },
+                            styles.recipientOptionRow,
+                            {
+                              backgroundColor: colors.surfaceElevated,
+                              borderColor: colors.border,
+                            },
                           ]}
                         >
-                          {availableEmails.length === 0
-                            ? "No verified outreach emails available for this company."
-                            : "At least one email is required to accept and send outreach."}
-                        </Text>
-                      </View>
-                    ) : null}
+                          <Mail
+                            size={13}
+                            color={colors.textSecondary}
+                            strokeWidth={1.75}
+                          />
+                          <View style={styles.recipientInfo}>
+                            <Text
+                              style={[
+                                styles.recipientEmailText,
+                                { color: colors.text },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {item.email}
+                            </Text>
+                            {item.name || item.role ? (
+                              <Text
+                                style={[
+                                  styles.recipientRoleText,
+                                  { color: colors.textMuted },
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {item.name ? `${item.name} • ` : ""}
+                                {item.role || "Contact"}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                    <Text
+                      style={[
+                        styles.validationWarningText,
+                        { color: colors.textMuted, fontSize: 11, marginTop: 2 },
+                      ]}
+                    >
+                      Recipients are selected when sending the outreach email in the Outreach Emails tab.
+                    </Text>
                   </View>
                 ) : null}
 
@@ -611,22 +503,13 @@ export default function CompanyDetailModal({
                     <Pressable
                       accessibilityRole="button"
                       onPress={handleAccept}
-                      disabled={
-                        isAccepting ||
-                        isRejecting ||
-                        selectedEmails.size === 0
-                      }
+                      disabled={isAccepting || isRejecting}
                       style={({ pressed }) => [
                         styles.acceptBtn,
                         {
                           backgroundColor: colors.primary,
                           opacity:
-                            pressed ||
-                            isAccepting ||
-                            isRejecting ||
-                            selectedEmails.size === 0
-                              ? 0.6
-                              : 1,
+                            pressed || isAccepting || isRejecting ? 0.6 : 1,
                         },
                       ]}
                     >

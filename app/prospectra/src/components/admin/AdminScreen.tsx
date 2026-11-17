@@ -49,7 +49,26 @@ export const AdminScreen: React.FC = () => {
 
   const [inviteModalVisible, setInviteModalVisible] = useState(false);
   const [activityMember, setActivityMember] = useState<OrgMember | null>(null);
+  const [activityInitialTab, setActivityInitialTab] = useState<
+    "companies" | "emails"
+  >("companies");
   const [searchQuery, setSearchQuery] = useState("");
+
+  const handleNavigateToProspecting = (
+    member: OrgMember,
+    tab: "companies" | "emails",
+  ) => {
+    setActivityMember(null);
+    router.push({
+      pathname: "/prospecting",
+      params: {
+        memberId: member.user_id,
+        memberName:
+          member.full_name || member.email?.split("@")[0] || "Teammate",
+        tab,
+      },
+    } as any);
+  };
 
   const filteredMembers = useMemo(() => {
     if (!searchQuery.trim()) return members;
@@ -202,7 +221,11 @@ export const AdminScreen: React.FC = () => {
               }
               onChangeRole={changeRole}
               onRemoveMember={removeMember}
-              onViewActivity={(m) => setActivityMember(m)}
+              onViewActivity={(m, initialTab) => {
+                if (initialTab) setActivityInitialTab(initialTab);
+                setActivityMember(m);
+              }}
+              onNavigateToProspecting={handleNavigateToProspecting}
             />
           ))}
 
@@ -227,7 +250,9 @@ export const AdminScreen: React.FC = () => {
       <TeammateActivityModal
         visible={!!activityMember}
         member={activityMember}
+        initialTab={activityInitialTab}
         onClose={() => setActivityMember(null)}
+        onOpenInProspecting={handleNavigateToProspecting}
       />
     </SafeAreaView>
   );

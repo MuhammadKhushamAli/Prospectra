@@ -117,9 +117,12 @@ MANDATORY MISSION: TARGET OPERATING CLIENT BUSINESSES THAT NEED THE USER'S TECHN
    - We are discovering operating client businesses to sell software solutions to, NOT job listings to apply for!
    - Every query MUST include negative job operators: -jobs -careers -hiring -vacancies -employment.
 
-5. TARGET INDUSTRIES RULES:
-   - IF TARGET INDUSTRIES ARE PROVIDED: You MUST STRICTLY target ONLY the provided target industries. Generate queries covering these industries.
-   - IF TARGET INDUSTRIES ARE NOT PROVIDED: Select the top 2-3 most suitable non-technical industries for the user's skills.
+5. TARGET INDUSTRIES RULES (CRITICAL REQUIREMENT - TARGET EVERY INDUSTRY):
+   - IF TARGET INDUSTRIES ARE PROVIDED: You MUST generate queries targeting EVERY SINGLE ONE of the provided target industries.
+   - ABSOLUTE MANDATE: NEVER target only one industry when multiple target industries are provided. Every single industry selected by the user MUST have at least one dedicated search query in the queries list.
+   - Set the `target_industry` field of each query to the exact industry name it targets.
+   - Distribute the search queries evenly across ALL selected target industries so every industry is actively searched for client businesses.
+   - IF TARGET INDUSTRIES ARE NOT PROVIDED: Select the top 2-3 most suitable non-technical industries for the user's skills and generate queries covering each of them.
 
 6. GEOGRAPHIC SCOPE & MARKET TARGETING:
    - Unless specific regions are requested by the user, default to US/North American or Global English-speaking commercial markets.

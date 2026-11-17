@@ -28,9 +28,9 @@ class SearxngPrompt(BaseModel):
 
     queries: List[SearxngQuery] = Field(
         ...,
-        min_length=2,
-        max_length=6,
-        description="List of 2 to 6 high-intent search queries for SearXNG.",
+        min_length=1,
+        max_length=15,
+        description="List of high-intent search queries for SearXNG covering each targeted industry.",
     )
     language: str = Field(default="en", description="Search language code.")
     time_range: Literal["", "day", "week", "month", "year"] = Field(

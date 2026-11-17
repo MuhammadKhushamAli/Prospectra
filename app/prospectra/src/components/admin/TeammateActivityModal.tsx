@@ -9,7 +9,7 @@ import {
   useColorScheme,
   View,
 } from "react-native";
-import { Building2, Globe, Mail, Send, X } from "lucide-react-native";
+import { Building2, ExternalLink, Globe, Mail, Send, X } from "lucide-react-native";
 
 import { useTheme } from "@/hooks/useTheme";
 import { adminService } from "@/services/adminService";
@@ -18,21 +18,33 @@ import type { OrgMember } from "@/types/admin";
 interface TeammateActivityModalProps {
   visible: boolean;
   member: OrgMember | null;
+  initialTab?: "companies" | "emails";
   onClose: () => void;
+  onOpenInProspecting?: (member: OrgMember, tab: "companies" | "emails") => void;
 }
 
 export const TeammateActivityModal: React.FC<TeammateActivityModalProps> = ({
   visible,
   member,
+  initialTab,
   onClose,
+  onOpenInProspecting,
 }) => {
   const colors = useTheme();
   const isDark = useColorScheme() === "dark";
-  const [activeTab, setActiveTab] = useState<"companies" | "emails">("companies");
+  const [activeTab, setActiveTab] = useState<"companies" | "emails">(
+    initialTab || "companies",
+  );
   const [loading, setLoading] = useState(false);
   const [companies, setCompanies] = useState<any[]>([]);
   const [emails, setEmails] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab, visible]);
 
   useEffect(() => {
     if (!visible || !member) {
@@ -95,17 +107,39 @@ export const TeammateActivityModal: React.FC<TeammateActivityModalProps> = ({
               </Text>
             </View>
 
-            <Pressable
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.closeBtn,
-                { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)" },
-                pressed && { opacity: 0.7 },
-              ]}
-              accessibilityLabel="Close activity modal"
-            >
-              <X size={18} color={colors.text} />
-            </Pressable>
+            <View style={styles.headerActions}>
+              {onOpenInProspecting && (
+                <Pressable
+                  onPress={() => onOpenInProspecting(member, activeTab)}
+                  style={({ pressed }) => [
+                    styles.openProspectingBtn,
+                    {
+                      borderColor: colors.primary,
+                      backgroundColor: "rgba(224, 138, 82, 0.1)",
+                    },
+                    pressed && { opacity: 0.75 },
+                  ]}
+                  accessibilityLabel="Open in full prospecting view"
+                >
+                  <ExternalLink size={12} color={colors.primary} />
+                  <Text style={[styles.openProspectingBtnText, { color: colors.primary }]}>
+                    Full View
+                  </Text>
+                </Pressable>
+              )}
+
+              <Pressable
+                onPress={onClose}
+                style={({ pressed }) => [
+                  styles.closeBtn,
+                  { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)" },
+                  pressed && { opacity: 0.7 },
+                ]}
+                accessibilityLabel="Close activity modal"
+              >
+                <X size={18} color={colors.text} />
+              </Pressable>
+            </View>
           </View>
 
           {/* Tab Selector */}
@@ -341,6 +375,24 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: 12,
     marginTop: 2,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  openProspectingBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  openProspectingBtnText: {
+    fontSize: 12,
+    fontWeight: "600",
   },
   closeBtn: {
     width: 34,

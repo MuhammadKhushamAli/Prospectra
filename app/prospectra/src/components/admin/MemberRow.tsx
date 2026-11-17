@@ -11,8 +11,10 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  Building2,
   Crown,
   Eye,
+  Mail,
   Shield,
   Trash2,
   User,
@@ -28,7 +30,8 @@ interface MemberRowProps {
   isActionLoading: boolean;
   onChangeRole: (userId: string, newRole: OrgRole) => Promise<any>;
   onRemoveMember: (userId: string) => Promise<any>;
-  onViewActivity: (member: OrgMember) => void;
+  onViewActivity: (member: OrgMember, initialTab?: "companies" | "emails") => void;
+  onNavigateToProspecting?: (member: OrgMember, tab: "companies" | "emails") => void;
 }
 
 export const MemberRow: React.FC<MemberRowProps> = ({
@@ -39,6 +42,7 @@ export const MemberRow: React.FC<MemberRowProps> = ({
   onChangeRole,
   onRemoveMember,
   onViewActivity,
+  onNavigateToProspecting,
 }) => {
   const colors = useTheme();
   const isDark = useColorScheme() === "dark";
@@ -111,7 +115,16 @@ export const MemberRow: React.FC<MemberRowProps> = ({
         },
       ]}
     >
-      <View style={styles.topRow}>
+      <Pressable
+        onPress={() => canViewData && onViewActivity(member)}
+        disabled={!canViewData}
+        style={({ pressed }) => [
+          styles.topRow,
+          canViewData && pressed && { opacity: 0.8 },
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel={`View ${displayName}'s activity`}
+      >
         <View style={styles.avatarContainer}>
           <View
             style={[
@@ -139,7 +152,11 @@ export const MemberRow: React.FC<MemberRowProps> = ({
 
         <View style={styles.infoCol}>
           <View style={styles.nameBadgeRow}>
-            <Text style={[styles.nameText, { color: colors.text }]} numberOfLines={1}>
+            <Text
+              style={[styles.nameText, { color: colors.text }]}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+            >
               {displayName}
             </Text>
             {isCurrentActor && (
@@ -154,7 +171,11 @@ export const MemberRow: React.FC<MemberRowProps> = ({
             )}
           </View>
 
-          <Text style={[styles.emailText, { color: colors.textSecondary }]} numberOfLines={1}>
+          <Text
+            style={[styles.emailText, { color: colors.textSecondary }]}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+          >
             {member.email || "No email available"}
           </Text>
         </View>
@@ -201,7 +222,7 @@ export const MemberRow: React.FC<MemberRowProps> = ({
             </View>
           )}
         </View>
-      </View>
+      </Pressable>
 
       {/* Action Toolbar */}
       <View style={[styles.actionRow, { borderTopColor: colors.border }]}>
@@ -217,18 +238,57 @@ export const MemberRow: React.FC<MemberRowProps> = ({
           ) : (
             <>
               {canViewData && (
-                <Pressable
-                  onPress={() => onViewActivity(member)}
-                  style={({ pressed }) => [
-                    styles.actionBtn,
-                    { borderColor: colors.border },
-                    pressed && { opacity: 0.7 },
-                  ]}
-                  accessibilityLabel="View teammate activity"
-                >
-                  <Eye size={14} color={colors.text} />
-                  <Text style={[styles.actionBtnText, { color: colors.text }]}>Activity</Text>
-                </Pressable>
+                <>
+                  <Pressable
+                    onPress={() =>
+                      onNavigateToProspecting
+                        ? onNavigateToProspecting(member, "companies")
+                        : onViewActivity(member, "companies")
+                    }
+                    style={({ pressed }) => [
+                      styles.actionBtn,
+                      { borderColor: colors.border },
+                      pressed && { opacity: 0.7 },
+                    ]}
+                    accessibilityLabel="Show companies prospected by teammate"
+                  >
+                    <Building2 size={13} color={colors.text} />
+                    <Text style={[styles.actionBtnText, { color: colors.text }]}>Companies</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() =>
+                      onNavigateToProspecting
+                        ? onNavigateToProspecting(member, "emails")
+                        : onViewActivity(member, "emails")
+                    }
+                    style={({ pressed }) => [
+                      styles.actionBtn,
+                      {
+                        borderColor: colors.primary,
+                        backgroundColor: "rgba(224, 138, 82, 0.08)",
+                      },
+                      pressed && { opacity: 0.7 },
+                    ]}
+                    accessibilityLabel="Show outreach emails sent by teammate"
+                  >
+                    <Mail size={13} color={colors.primary} />
+                    <Text style={[styles.actionBtnText, { color: colors.primary }]}>Emails</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => onViewActivity(member)}
+                    style={({ pressed }) => [
+                      styles.actionBtn,
+                      { borderColor: colors.border },
+                      pressed && { opacity: 0.7 },
+                    ]}
+                    accessibilityLabel="View teammate activity modal"
+                  >
+                    <Eye size={13} color={colors.textSecondary} />
+                    <Text style={[styles.actionBtnText, { color: colors.textSecondary }]}>Activity</Text>
+                  </Pressable>
+                </>
               )}
 
               {canPromote && (
@@ -301,6 +361,7 @@ const styles = StyleSheet.create({
   },
   avatarContainer: {
     marginRight: 12,
+    flexShrink: 0,
   },
   avatar: {
     width: 42,
@@ -316,20 +377,26 @@ const styles = StyleSheet.create({
   },
   infoCol: {
     flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
   },
   nameBadgeRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    minWidth: 0,
   },
   nameText: {
     fontSize: 15,
     fontWeight: "600",
+    flexShrink: 1,
+    minWidth: 0,
   },
   youBadge: {
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 6,
+    flexShrink: 0,
   },
   youText: {
     fontSize: 10,
@@ -339,9 +406,11 @@ const styles = StyleSheet.create({
   emailText: {
     fontSize: 13,
     marginTop: 2,
+    flexShrink: 1,
   },
   badgeCol: {
-    marginLeft: 8,
+    marginLeft: 10,
+    flexShrink: 0,
   },
   roleBadge: {
     flexDirection: "row",
@@ -362,12 +431,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 8,
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
   },
   metaRow: {
-    flex: 1,
+    flexShrink: 0,
   },
   metaText: {
     fontSize: 11,
@@ -375,6 +446,7 @@ const styles = StyleSheet.create({
   buttonsRow: {
     flexDirection: "row",
     alignItems: "center",
+    flexWrap: "wrap",
     gap: 6,
   },
   actionBtn: {

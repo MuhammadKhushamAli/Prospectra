@@ -70,15 +70,30 @@ export default function EmailDetailModal({
 
   const availableRecipients = useMemo(() => {
     const list = extractSelectableEmails(associatedCompany || null);
+    const seen = new Set(list.map((l) => l.email.toLowerCase()));
+
+    // Also include any recipient_emails already recorded on this email
+    if (email?.recipient_emails && Array.isArray(email.recipient_emails)) {
+      for (const rec of email.recipient_emails) {
+        if (rec && typeof rec === "string" && !seen.has(rec.toLowerCase())) {
+          seen.add(rec.toLowerCase());
+          list.push({ email: rec, role: "Target Contact" });
+        }
+      }
+    }
+
+    const singleRec = email?.recipient_email || email?.to_email;
     if (
-      list.length === 0 &&
-      email?.to_email &&
-      email.to_email !== "prospect@target.com"
+      singleRec &&
+      typeof singleRec === "string" &&
+      singleRec !== "prospect@target.com" &&
+      !seen.has(singleRec.toLowerCase())
     ) {
-      list.push({ email: email.to_email, role: "Target Contact" });
+      seen.add(singleRec.toLowerCase());
+      list.push({ email: singleRec, role: "Target Contact" });
     }
     return list;
-  }, [associatedCompany, email?.to_email]);
+  }, [associatedCompany, email?.to_email, email?.recipient_email, email?.recipient_emails]);
 
   const [selectedRecipients, setSelectedRecipients] = useState<Set<string>>(
     new Set(),

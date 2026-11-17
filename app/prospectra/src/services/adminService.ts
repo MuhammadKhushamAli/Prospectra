@@ -180,24 +180,74 @@ export async function fetchMemberCompanies(
   orgId: string,
   userId: string,
 ): Promise<any[]> {
-  const headers = await getAuthHeaders();
-  const res = await axios.get(
-    `${getBaseUrl()}/api/v1/org/${orgId}/members/${userId}/companies`,
-    { headers },
-  );
-  return res.data || [];
+  try {
+    const headers = await getAuthHeaders();
+    const res = await axios.get(
+      `${getBaseUrl()}/api/v1/org/${orgId}/members/${userId}/companies`,
+      { headers },
+    );
+    if (res.data) return res.data;
+  } catch {
+    // Backend endpoint fallback to direct Supabase query
+  }
+
+  const supabase = getSupabaseClient();
+  let compRows: any[] | null = null;
+  try {
+    const res = await supabase
+      .from(TABLES.COMPANIES)
+      .select("*")
+      .eq("org_id", orgId)
+      .or(`discovered_by_user_id.eq.${userId},user_id.eq.${userId}`)
+      .order("created_at", { ascending: false });
+    if (!res.error && res.data) {
+      compRows = res.data;
+    }
+  } catch {
+    // Fallback
+  }
+
+  if (!compRows || compRows.length === 0) {
+    try {
+      const res = await supabase
+        .from(TABLES.COMPANIES)
+        .select("*")
+        .eq("org_id", orgId)
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false });
+      if (res.data) compRows = res.data;
+    } catch {
+      // ignore
+    }
+  }
+
+  return compRows || [];
 }
 
 export async function fetchMemberEmails(
   orgId: string,
   userId: string,
 ): Promise<any[]> {
-  const headers = await getAuthHeaders();
-  const res = await axios.get(
-    `${getBaseUrl()}/api/v1/org/${orgId}/members/${userId}/emails`,
-    { headers },
-  );
-  return res.data || [];
+  try {
+    const headers = await getAuthHeaders();
+    const res = await axios.get(
+      `${getBaseUrl()}/api/v1/org/${orgId}/members/${userId}/emails`,
+      { headers },
+    );
+    if (res.data) return res.data;
+  } catch {
+    // Backend endpoint fallback to direct Supabase query
+  }
+
+  const supabase = getSupabaseClient();
+  const { data: emailRows } = await supabase
+    .from(TABLES.EMAILS)
+    .select("*, companies(name, domain)")
+    .eq("sent_by_org_id", orgId)
+    .eq("sent_by_user_id", userId)
+    .order("created_at", { ascending: false });
+
+  return emailRows || [];
 }
 
 export const adminService = {

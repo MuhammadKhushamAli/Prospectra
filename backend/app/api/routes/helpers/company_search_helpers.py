@@ -37,29 +37,31 @@ async def _get_threshold(org_id: str) -> int:
     return response.data.get("pending_threshold", DEFAULT_PENDING_THRESHOLD) if response.data else DEFAULT_PENDING_THRESHOLD
 
 
-async def _count_pending(org_id: str) -> int:
-    """Count the number of companies currently in a pending state for an organization."""
+async def _count_pending(org_id: str, user_id: Optional[str] = None) -> int:
+    """Count the number of companies currently in a pending state for an organization (scoped to a specific user when provided)."""
     supabase = await get_supabase_client()
-    response = await (
+    query = (
         supabase
         .table(COMPANIES_TABLE)
         .select("id", count="exact")
         .eq("org_id", org_id)
         .in_("status", list(PENDING_STATUSES))
-        .execute()
     )
+    if user_id:
+        query = query.eq("discovered_by_user_id", user_id)
+    response = await query.execute()
     return response.count or 0
 
 
 async def _search_until_threshold(user_id: str, org_id: str, threshold: int) -> bool:
-    """Run the company-finder graph until pending companies reach the threshold."""
+    """Run the company-finder graph until pending companies for this specific user reach the threshold."""
     stalled = 0
-    initial_pending = await _count_pending(org_id)
+    initial_pending = await _count_pending(org_id, user_id)
     pending = initial_pending
 
     while pending < threshold and stalled < MAX_STALLED_RUNS:
         await run_prospect_workflow(user_id, org_id)
-        new_pending = await _count_pending(org_id)
+        new_pending = await _count_pending(org_id, user_id)
         stalled = stalled + 1 if new_pending <= pending else 0
         pending = new_pending
 
@@ -67,9 +69,9 @@ async def _search_until_threshold(user_id: str, org_id: str, threshold: int) -> 
 
 
 async def _trigger_search_if_below_threshold(user_id: str, org_id: str) -> Optional[str]:
-    """Check pending count and trigger company search workflow only if no pending companies remain."""
+    """Check pending count for the specific user and trigger company search workflow only if no pending companies remain."""
     try:
-        pending = await _count_pending(org_id)
+        pending = await _count_pending(org_id, user_id)
         threshold = await _get_threshold(org_id)
         if pending == 0:
             job_id = await enqueue_arq_job(

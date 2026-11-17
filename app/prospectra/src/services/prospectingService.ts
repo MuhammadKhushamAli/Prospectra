@@ -172,12 +172,17 @@ export function subscribeToProspectingRealtime(
       eventType: "INSERT" | "UPDATE" | "DELETE",
     ) => void;
   },
+  userIdOrGetter?: string | null | (() => string | null),
 ): () => void {
   const supabase = getSupabaseClient();
   const channelName = `prospecting-live-feed-${Date.now()}`;
 
   const getTargetOrgId = () => {
     return typeof orgIdOrGetter === "function" ? orgIdOrGetter() : orgIdOrGetter;
+  };
+
+  const getTargetUserId = () => {
+    return typeof userIdOrGetter === "function" ? userIdOrGetter() : userIdOrGetter;
   };
 
   const channel = supabase
@@ -197,6 +202,16 @@ export function subscribeToProspectingRealtime(
           if (currentOrgId && row.org_id && row.org_id !== currentOrgId) {
             return;
           }
+          const currentUserId = getTargetUserId();
+          if (
+            currentUserId &&
+            row.discovered_by_user_id &&
+            row.discovered_by_user_id !== currentUserId &&
+            row.user_id &&
+            row.user_id !== currentUserId
+          ) {
+            return;
+          }
           callbacks.onCompanyChange(mapCompanyRow(row), eventType);
         }
       },
@@ -214,6 +229,14 @@ export function subscribeToProspectingRealtime(
         if (row && row.id) {
           const currentOrgId = getTargetOrgId();
           if (currentOrgId && row.sent_by_org_id && row.sent_by_org_id !== currentOrgId) {
+            return;
+          }
+          const currentUserId = getTargetUserId();
+          if (
+            currentUserId &&
+            row.sent_by_user_id &&
+            row.sent_by_user_id !== currentUserId
+          ) {
             return;
           }
           callbacks.onEmailChange(mapEmailRow(row), eventType);
@@ -267,7 +290,9 @@ async function fetchContactsMap(
   return map;
 }
 
-export async function fetchProspectingData(): Promise<ProspectingData> {
+export async function fetchProspectingData(
+  targetUserId?: string | null,
+): Promise<ProspectingData> {
   const supabase = getSupabaseClient();
 
   const { data: sessionData } = await supabase.auth.getSession();
@@ -319,101 +344,94 @@ export async function fetchProspectingData(): Promise<ProspectingData> {
     // Non-fatal if domain verification query fails
   }
 
-  // 3. Query Supabase depending on role:
-  if (role === "founder") {
-    const { data: compRows } = await supabase
-      .from(TABLES.COMPANIES)
-      .select("*")
-      .eq(DB_KEYS.ORG_ID, orgId)
-      .order(DB_KEYS.CREATED_AT, { ascending: false });
+  // 3. Determine effective user ID:
+  // If founder explicitly views a teammate (targetUserId provided), query for that teammate.
+  // Otherwise (simple prospect screen or member role), query strictly for currentUserId.
+  const effectiveUserId =
+    role === "founder" && targetUserId && targetUserId.trim()
+      ? targetUserId.trim()
+      : currentUserId;
 
-    const { data: emailRows } = await supabase
-      .from(TABLES.EMAILS)
-      .select("*, companies(name, domain)")
-      .eq(DB_KEYS.SENT_BY_ORG_ID, orgId)
-      .order(DB_KEYS.CREATED_AT, { ascending: false });
-
-    const compIds = (compRows || []).map((c: any) => c.id).filter(Boolean);
-    const contactsMap = await fetchContactsMap(supabase, compIds);
-
-    const companies: CompanyProspect[] = (compRows || []).map((r: any) =>
-      mapCompanyRow(r, contactsMap),
-    );
-    const companyMap = new Map(companies.map((c) => [c.id, c]));
-    const emails: EmailProspect[] = (emailRows || []).map((r: any) =>
-      mapEmailRow(r, companyMap),
-    );
-
-    return {
-      companies,
-      emails,
-      role: "founder",
-      currentUserId,
-      orgId,
-      orgName: orgName || "Organization",
-      orgDomain,
-    };
-  }
-
-  // MEMBER: Only view emails and companies by comparing their user id and org id
-  const { data: memberEmailRows } = await supabase
+  // Query emails specifically sent by effectiveUserId in this organization
+  const { data: emailRows } = await supabase
     .from(TABLES.EMAILS)
     .select("*, companies(name, domain)")
     .eq(DB_KEYS.SENT_BY_ORG_ID, orgId)
-    .eq(DB_KEYS.SENT_BY_USER_ID, currentUserId)
+    .eq(DB_KEYS.SENT_BY_USER_ID, effectiveUserId)
     .order(DB_KEYS.CREATED_AT, { ascending: false });
 
-  let memberCompRows: any[] | null = null;
-
+  // Query companies discovered by effectiveUserId in this organization
+  let compRows: any[] = [];
   try {
     const directQuery = await supabase
       .from(TABLES.COMPANIES)
       .select("*")
       .eq(DB_KEYS.ORG_ID, orgId)
-      .eq(DB_KEYS.USER_ID, currentUserId)
+      .eq("discovered_by_user_id", effectiveUserId)
       .order(DB_KEYS.CREATED_AT, { ascending: false });
 
     if (!directQuery.error && directQuery.data) {
-      memberCompRows = directQuery.data;
+      compRows = directQuery.data;
     }
   } catch {
-    // Fall back to linked companies below
+    // Non-fatal; continue to merge email-linked companies below
   }
 
-  if ((!memberCompRows || memberCompRows.length === 0) && memberEmailRows && memberEmailRows.length > 0) {
-    const emailCompanyIds = Array.from(
-      new Set(memberEmailRows.map((e: any) => e.company_id).filter(Boolean)),
+  // Also include any companies linked to emails sent/drafted by effectiveUserId
+  if (emailRows && emailRows.length > 0) {
+    const existingIds = new Set(compRows.map((c: any) => c.id));
+    const missingCompanyIds = Array.from(
+      new Set(
+        emailRows
+          .map((e: any) => e.company_id)
+          .filter((id: any) => Boolean(id) && !existingIds.has(id)),
+      ),
     );
 
-    if (emailCompanyIds.length > 0) {
+    if (missingCompanyIds.length > 0) {
       const { data: linkedComps } = await supabase
         .from(TABLES.COMPANIES)
         .select("*")
         .eq(DB_KEYS.ORG_ID, orgId)
-        .in(DB_KEYS.ID, emailCompanyIds)
+        .in(DB_KEYS.ID, missingCompanyIds)
         .order(DB_KEYS.CREATED_AT, { ascending: false });
 
-      if (linkedComps) {
-        memberCompRows = linkedComps;
+      if (linkedComps && linkedComps.length > 0) {
+        compRows = [...compRows, ...linkedComps];
       }
     }
   }
 
-  const memberCompIds = (memberCompRows || []).map((c: any) => c.id).filter(Boolean);
-  const memberContactsMap = await fetchContactsMap(supabase, memberCompIds);
+  const compIds = (compRows || []).map((c: any) => c.id).filter(Boolean);
+  const contactsMap = await fetchContactsMap(supabase, compIds);
 
-  const companies: CompanyProspect[] = (memberCompRows || []).map((r: any) =>
-    mapCompanyRow(r, memberContactsMap),
+  const companies: CompanyProspect[] = (compRows || []).map((r: any) =>
+    mapCompanyRow(r, contactsMap),
   );
   const companyMap = new Map(companies.map((c) => [c.id, c]));
-  const emails: EmailProspect[] = (memberEmailRows || []).map((r: any) =>
+  const rawEmails: EmailProspect[] = (emailRows || []).map((r: any) =>
     mapEmailRow(r, companyMap),
   );
+  // Deduplicate emails by company_id so each company has at most ONE email draft/record
+  const emailMap = new Map<string, EmailProspect>();
+  const getStatusPriority = (status: string) => {
+    if (status === "sent" || status === "replied") return 3;
+    if (status === "sending" || status === "approved") return 2;
+    return 1;
+  };
+  for (const email of rawEmails) {
+    const key = email.company_id || email.id;
+    const existing = emailMap.get(key);
+    if (!existing || getStatusPriority(email.status) > getStatusPriority(existing.status)) {
+      emailMap.set(key, email);
+    }
+  }
+  const emails = Array.from(emailMap.values());
 
   return {
     companies,
     emails,
-    role: "member",
+    role,
     currentUserId,
     orgId,
     orgName: orgName || "Organization",

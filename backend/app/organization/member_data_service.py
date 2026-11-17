@@ -41,6 +41,20 @@ async def list_member_companies(
             .execute()
         )
         companies = res.data or []
+        if not companies:
+            try:
+                res_fallback = await (
+                    supabase.table(COMPANIES_TABLE)
+                    .select("*")
+                    .eq("org_id", actor.org_id)
+                    .eq("user_id", target_user_id)
+                    .order("created_at", desc=True)
+                    .execute()
+                )
+                if res_fallback.data:
+                    companies = res_fallback.data
+            except Exception:
+                pass
 
         # Attach contacts for each company
         company_ids = [c["id"] for c in companies if c.get("id")]

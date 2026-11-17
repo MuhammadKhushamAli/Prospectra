@@ -49,56 +49,61 @@ async def store_email_node(state: EmailGraphState) -> Dict[str, Any]:
     try:
         supabase = await get_supabase_client()
 
-        if existing_email_id:
+        target_email_id = existing_email_id
+
+        # If existing_email_id was not explicitly in state, check if a draft already exists for this company
+        if not target_email_id:
+            try:
+                existing_check = await (
+                    supabase.table(EMAILS_TABLE)
+                    .select("id")
+                    .eq("company_id", company_id)
+                    .neq("status", "sent")
+                    .order("created_at", desc=True)
+                    .limit(1)
+                    .execute()
+                )
+                if existing_check.data and len(existing_check.data) > 0:
+                    target_email_id = existing_check.data[0].get("id")
+            except Exception:
+                pass
+
+        if target_email_id:
             updated = await update_email_record(
                 supabase=supabase,
                 table_name=EMAILS_TABLE,
-                email_id=existing_email_id,
+                email_id=target_email_id,
                 subject=generated_email.subject,
                 body=generated_email.body,
                 review_score=review_score,
                 review_feedback=review_feedback,
             )
             if updated:
-                return {"stored_email_id": existing_email_id}
+                return {"stored_email_id": target_email_id}
 
-        first_stored_id = None
-
-        if recipient_emails and len(recipient_emails) > 0:
-            for rec_email in recipient_emails:
-                c_id = await lookup_contact_id_by_email(
-                    supabase=supabase,
-                    contacts_table=CONTACTS_TABLE,
-                    company_id=company_id,
-                    email_address=rec_email,
-                )
-                record = build_email_record(
-                    company_id=company_id,
-                    user_id=user_id,
-                    org_id=org_id,
-                    contact_id=c_id or contact_id,
-                    subject=generated_email.subject,
-                    body=generated_email.body,
-                    review_score=review_score,
-                    review_feedback=review_feedback,
-                )
-                stored_id = await insert_email_record(supabase, EMAILS_TABLE, record)
-                if not first_stored_id:
-                    first_stored_id = stored_id
-        else:
-            record = build_email_record(
+        # Resolve primary contact ID for this company
+        primary_contact_id = contact_id
+        if not primary_contact_id and recipient_emails:
+            primary_contact_id = await lookup_contact_id_by_email(
+                supabase=supabase,
+                contacts_table=CONTACTS_TABLE,
                 company_id=company_id,
-                user_id=user_id,
-                org_id=org_id,
-                contact_id=contact_id,
-                subject=generated_email.subject,
-                body=generated_email.body,
-                review_score=review_score,
-                review_feedback=review_feedback,
+                email_address=recipient_emails[0],
             )
-            first_stored_id = await insert_email_record(supabase, EMAILS_TABLE, record)
 
-        return {"stored_email_id": first_stored_id}
+        # Insert exactly ONE email draft record per company (regardless of contact count)
+        record = build_email_record(
+            company_id=company_id,
+            user_id=user_id,
+            org_id=org_id,
+            contact_id=primary_contact_id,
+            subject=generated_email.subject,
+            body=generated_email.body,
+            review_score=review_score,
+            review_feedback=review_feedback,
+        )
+        stored_id = await insert_email_record(supabase, EMAILS_TABLE, record)
+        return {"stored_email_id": stored_id}
     except Exception as exc:
         error_msg = f"Failed to store email to Supabase: {str(exc)}"
         print(f"Warning: {error_msg}")

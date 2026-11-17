@@ -200,6 +200,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     paddingHorizontal: tokens.spacing.lg,
     paddingTop: tokens.spacing.xl,
+    paddingBottom: tokens.spacing.xl,
   },
   loadingScreen: {
     flex: 1,

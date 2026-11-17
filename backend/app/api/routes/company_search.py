@@ -53,7 +53,7 @@ async def search_company(body: SearchCompanyRequest):
     user_id = await authorize_org_member(body.token, body.org_id)
 
     threshold = await _get_threshold(body.org_id)
-    pending = await _count_pending(body.org_id)
+    pending = await _count_pending(body.org_id, user_id)
     if pending > 0:
         return {"status": "threshold_met", "pending": pending, "threshold": threshold}
 

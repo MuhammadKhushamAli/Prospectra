@@ -381,13 +381,16 @@ export default function TargetIndustriesForm({
 
 const styles = StyleSheet.create({
   container: {
+    width: "100%",
     gap: tokens.spacing.md,
   },
   summaryCard: {
+    width: "100%",
     padding: tokens.spacing.md,
     borderRadius: tokens.radius.lg,
     borderWidth: 1,
     gap: tokens.spacing.sm + 4,
+    overflow: "hidden",
     ...tokens.shadow.sm,
   },
   summaryHeader: {
@@ -428,13 +431,17 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   selectedChipsWrap: {
+    width: "100%",
     flexDirection: "row",
     flexWrap: "wrap",
+    alignItems: "flex-start",
     gap: tokens.spacing.xs + 2,
   },
   activeChip: {
     flexDirection: "row",
     alignItems: "center",
+    maxWidth: "100%",
+    overflow: "hidden",
     gap: tokens.spacing.xs + 2,
     paddingVertical: tokens.spacing.xs,
     paddingHorizontal: tokens.spacing.sm,
@@ -445,15 +452,20 @@ const styles = StyleSheet.create({
     fontFamily: "DMSansMedium",
     fontSize: tokens.fontSize.xs,
     lineHeight: 16,
+    flexShrink: 1,
+    minWidth: 0,
   },
   chipRemoveBtn: {
     padding: 2,
+    flexShrink: 0,
   },
   customCard: {
+    width: "100%",
     padding: tokens.spacing.md,
     borderRadius: tokens.radius.lg,
     borderWidth: 1,
     gap: tokens.spacing.sm,
+    overflow: "hidden",
     ...tokens.shadow.sm,
   },
   inputLabel: {
@@ -473,6 +485,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     fontFamily: "DMSans",
     fontSize: tokens.fontSize.sm,
     lineHeight: 20,
@@ -482,6 +495,7 @@ const styles = StyleSheet.create({
     height: 30,
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 0,
     gap: tokens.spacing.xs,
     paddingHorizontal: tokens.spacing.sm,
     borderRadius: 6,
@@ -498,6 +512,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   suggestionsSection: {
+    width: "100%",
     gap: tokens.spacing.sm,
   },
   suggestionsHeader: {
@@ -511,13 +526,16 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   grid: {
+    width: "100%",
     gap: tokens.spacing.xs + 2,
   },
   optionCard: {
+    width: "100%",
     paddingVertical: tokens.spacing.sm + 2,
     paddingHorizontal: tokens.spacing.md,
     borderRadius: tokens.radius.md,
     borderWidth: 1,
+    overflow: "hidden",
   },
   optionContent: {
     flexDirection: "row",
@@ -531,11 +549,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   optionText: {
     fontSize: tokens.fontSize.sm,
     lineHeight: 20,
+    flex: 1,
     flexShrink: 1,
+    minWidth: 0,
   },
   actionWrap: {
     marginTop: tokens.spacing.xs,

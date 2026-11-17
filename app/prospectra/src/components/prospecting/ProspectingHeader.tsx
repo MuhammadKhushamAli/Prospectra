@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { ArrowLeft, Building2, Globe, ShieldCheck } from "lucide-react-native";
+import { ArrowLeft, Building2, ShieldCheck, User, X } from "lucide-react-native";
 
 import { tokens } from "../../constants/theme";
 
@@ -7,6 +7,8 @@ interface ProspectingHeaderProps {
   onBack: () => void;
   orgName?: string | null;
   orgDomain?: string | null;
+  viewingMemberName?: string | null;
+  onClearViewingMember?: () => void;
   colors: any;
 }
 
@@ -14,6 +16,8 @@ export function ProspectingHeader({
   onBack,
   orgName,
   orgDomain,
+  viewingMemberName,
+  onClearViewingMember,
   colors,
 }: ProspectingHeaderProps) {
   return (
@@ -48,47 +52,79 @@ export function ProspectingHeader({
           Prospecting
         </Text>
         <View style={styles.headerOrgRow}>
-          {orgName ? (
-            <View style={styles.orgBadgeWrap}>
-              <Building2
-                size={11}
-                color={colors.primary}
-                strokeWidth={1.75}
-              />
-              <Text
-                style={[styles.headerSubtitle, { color: colors.textSecondary }]}
-                numberOfLines={1}
-              >
-                {orgName}
-              </Text>
-            </View>
-          ) : null}
-          {orgDomain ? (
+          {viewingMemberName ? (
             <View
               style={[
-                styles.domainVerifiedPill,
+                styles.memberBadgeWrap,
                 {
                   backgroundColor: colors.surfaceElevated,
-                  borderColor: colors.border,
+                  borderColor: colors.primary,
                 },
               ]}
             >
-              <ShieldCheck
-                size={11}
-                color={colors.success}
-                strokeWidth={1.75}
-              />
+              <User size={11} color={colors.primary} strokeWidth={1.75} />
               <Text
-                style={[
-                  styles.domainVerifiedText,
-                  { color: colors.textSecondary },
-                ]}
+                style={[styles.memberBadgeText, { color: colors.primary }]}
                 numberOfLines={1}
               >
-                {orgDomain}
+                Teammate: {viewingMemberName}
               </Text>
+              {onClearViewingMember && (
+                <Pressable
+                  onPress={onClearViewingMember}
+                  hitSlop={8}
+                  style={styles.clearMemberBtn}
+                  accessibilityLabel="Clear teammate filter"
+                >
+                  <X size={11} color={colors.textSecondary} strokeWidth={2} />
+                </Pressable>
+              )}
             </View>
-          ) : null}
+          ) : (
+            <>
+              {orgName ? (
+                <View style={styles.orgBadgeWrap}>
+                  <Building2
+                    size={11}
+                    color={colors.primary}
+                    strokeWidth={1.75}
+                  />
+                  <Text
+                    style={[styles.headerSubtitle, { color: colors.textSecondary }]}
+                    numberOfLines={1}
+                  >
+                    {orgName}
+                  </Text>
+                </View>
+              ) : null}
+              {orgDomain ? (
+                <View
+                  style={[
+                    styles.domainVerifiedPill,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <ShieldCheck
+                    size={11}
+                    color={colors.success}
+                    strokeWidth={1.75}
+                  />
+                  <Text
+                    style={[
+                      styles.domainVerifiedText,
+                      { color: colors.textSecondary },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {orgDomain}
+                  </Text>
+                </View>
+              ) : null}
+            </>
+          )}
         </View>
       </View>
     </View>
@@ -150,5 +186,23 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans",
     fontSize: tokens.fontSize.xs - 1,
     lineHeight: 14,
+  },
+  memberBadgeWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: tokens.radius.full,
+    borderWidth: 1,
+  },
+  memberBadgeText: {
+    fontFamily: "DMSansSemiBold",
+    fontSize: tokens.fontSize.xs,
+    lineHeight: 16,
+  },
+  clearMemberBtn: {
+    marginLeft: 2,
+    padding: 2,
   },
 });

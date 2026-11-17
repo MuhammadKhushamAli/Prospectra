@@ -15,7 +15,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#1E1B18",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/app_icons/prospectra-foreground.png",
         "monochromeImage": "./assets/app_icons/prospectra-mono.png"
       },

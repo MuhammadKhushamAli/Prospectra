@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   ArrowLeft,
   Briefcase,
@@ -67,7 +67,32 @@ import type { NotificationVariant } from "../../types/ui";
 
 export default function ProspectingScreen() {
   const colors = useTheme();
-  const [activeTab, setActiveTab] = useState<ProspectingTab>("companies");
+  const searchParams = useLocalSearchParams<{
+    memberId?: string;
+    memberName?: string;
+    tab?: string;
+  }>();
+
+  const [activeTab, setActiveTab] = useState<ProspectingTab>(
+    searchParams.tab === "emails" ? "emails" : "companies",
+  );
+  const [targetMemberId, setTargetMemberId] = useState<string | null>(
+    searchParams.memberId || null,
+  );
+  const [targetMemberName, setTargetMemberName] = useState<string | null>(
+    searchParams.memberName || null,
+  );
+
+  useEffect(() => {
+    if (searchParams.memberId !== undefined) {
+      setTargetMemberId(searchParams.memberId || null);
+      setTargetMemberName(searchParams.memberName || null);
+      if (searchParams.tab === "emails" || searchParams.tab === "companies") {
+        setActiveTab(searchParams.tab);
+      }
+    }
+  }, [searchParams.memberId, searchParams.memberName, searchParams.tab]);
+
   const [companyFilter, setCompanyFilter] = useState<CompanyFilter>("pending");
   const [emailFilter, setEmailFilter] = useState<EmailFilter>("pending");
 
@@ -130,7 +155,7 @@ export default function ProspectingScreen() {
 
   const loadData = useCallback(async () => {
     try {
-      const data = await fetchProspectingData();
+      const data = await fetchProspectingData(targetMemberId);
       setCompanies(data.companies);
       setEmails(data.emails);
       setSelectedCompany((prev) =>
@@ -148,7 +173,7 @@ export default function ProspectingScreen() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, []);
+  }, [targetMemberId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -224,12 +249,13 @@ export default function ProspectingScreen() {
           });
         },
       },
+      () => targetMemberId || currentUserId,
     );
 
     return () => {
       unsubscribe();
     };
-  }, []);
+  }, [orgId, targetMemberId, currentUserId]);
 
   // Subscribe to backend ARQ job webhook events and trigger native mobile OS notifications (not in-app banner, not Google services)
   useEffect(() => {
@@ -497,9 +523,28 @@ export default function ProspectingScreen() {
     return false;
   });
 
-  const approvedEmails = emails.filter(
-    (e) => approvedCompanyIds.size === 0 || approvedCompanyIds.has(e.company_id),
-  );
+  // Deduplicate emails by company_id so that each approved company has at most ONE email draft card in the outreach section
+  const approvedEmails = useMemo(() => {
+    const map = new Map<string, EmailProspect>();
+    const filtered = emails.filter(
+      (e) => approvedCompanyIds.size === 0 || approvedCompanyIds.has(e.company_id),
+    );
+
+    const getStatusPriority = (status: string) => {
+      if (status === "sent" || status === "replied") return 3;
+      if (status === "sending" || status === "approved") return 2;
+      return 1;
+    };
+
+    for (const email of filtered) {
+      const key = email.company_id || email.id;
+      const existing = map.get(key);
+      if (!existing || getStatusPriority(email.status) > getStatusPriority(existing.status)) {
+        map.set(key, email);
+      }
+    }
+    return Array.from(map.values());
+  }, [emails, approvedCompanyIds]);
 
   // Filter Emails by section: Pending, Sending, Sent
   const filteredEmails = approvedEmails.filter((e) => {
@@ -852,18 +897,24 @@ export default function ProspectingScreen() {
           <View style={styles.headerTitleWrap}>
             <View style={styles.headerTitleRow}>
               <Text style={[styles.headerTitle, { color: colors.text }]}>
-                Prospecting
+                {targetMemberName ? `${targetMemberName}'s Prospects` : "Prospecting"}
               </Text>
               <View
                 style={[
                   styles.roleBadge,
                   {
                     backgroundColor: colors.surfaceElevated,
-                    borderColor: colors.border,
+                    borderColor: targetMemberName ? colors.primary : colors.border,
                   },
                 ]}
               >
-                {userRole === "founder" ? (
+                {targetMemberName ? (
+                  <User
+                    size={11}
+                    color={colors.primary}
+                    strokeWidth={1.75}
+                  />
+                ) : userRole === "founder" ? (
                   <ShieldCheck
                     size={11}
                     color={colors.textSecondary}
@@ -879,10 +930,18 @@ export default function ProspectingScreen() {
                 <Text
                   style={[
                     styles.roleBadgeText,
-                    { color: colors.textSecondary },
+                    {
+                      color: targetMemberName
+                        ? colors.primary
+                        : colors.textSecondary,
+                    },
                   ]}
                 >
-                  {userRole === "founder" ? "Founder • Org" : "Member"}
+                  {targetMemberName
+                    ? "Teammate"
+                    : userRole === "founder"
+                      ? "Founder"
+                      : "Member"}
                 </Text>
               </View>
             </View>
@@ -890,13 +949,44 @@ export default function ProspectingScreen() {
               style={[styles.headerSubtitle, { color: colors.textSecondary }]}
               numberOfLines={1}
             >
-              {userRole === "founder"
-                ? `${orgName || "Organization"} Pipeline & Outreach`
-                : "Assigned Prospects & Outreach Queue"}
+              {targetMemberName
+                ? `Viewing outreach & companies for ${targetMemberName}`
+                : userRole === "founder"
+                  ? `${orgName || "Organization"} • My Personal Outreach`
+                  : "Assigned Prospects & Outreach Queue"}
             </Text>
           </View>
 
           <View style={styles.headerRightActions}>
+            {targetMemberName && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Switch to My Prospects"
+                onPress={() => {
+                  setTargetMemberId(null);
+                  setTargetMemberName(null);
+                }}
+                hitSlop={6}
+                style={({ pressed }) => [
+                  styles.myProspectsPill,
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: colors.surfaceElevated,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.myProspectsPillText,
+                    { color: colors.primary },
+                  ]}
+                >
+                  My Prospects
+                </Text>
+              </Pressable>
+            )}
+
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Refresh"
@@ -1647,6 +1737,18 @@ const styles = StyleSheet.create({
     fontFamily: "DMSansMedium",
     fontSize: tokens.fontSize.xs,
     lineHeight: 16,
+  },
+  myProspectsPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: tokens.radius.sm,
+    borderWidth: 1,
+    marginRight: 4,
+  },
+  myProspectsPillText: {
+    fontFamily: "DMSansMedium",
+    fontSize: tokens.fontSize.xs,
+    lineHeight: 14,
   },
   headerTitle: {
     fontFamily: "DMSansSemiBold",

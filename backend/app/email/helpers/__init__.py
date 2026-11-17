@@ -20,6 +20,15 @@ from .imap_matching_helpers import (
     is_message_reply_to_email,
     normalize_subject,
 )
+from .imap_sent_helpers import (
+    append_messages_to_imap_sync,
+    append_sent_messages_to_imap,
+    append_single_message,
+    create_mailbox_client,
+    get_candidate_sent_folders,
+    get_fallback_sent_folder,
+    resolve_imap_sent_folder,
+)
 from .mime_helpers import (
     create_outreach_mime_message,
     create_smtp_client,
@@ -34,10 +43,14 @@ from .outreach_db_helpers import (
 )
 
 __all__ = [
+    "append_messages_to_imap_sync",
+    "append_sent_messages_to_imap",
+    "append_single_message",
     "broadcast_reply_notification",
     "build_detected_reply_objects",
     "build_reply_items_from_messages",
     "clean_header_id",
+    "create_mailbox_client",
     "create_outreach_mime_message",
     "create_smtp_client",
     "extract_email_domain",
@@ -48,6 +61,8 @@ __all__ = [
     "fetch_mailbox_messages",
     "fetch_org_sender_name",
     "format_send_email_summary",
+    "get_candidate_sent_folders",
+    "get_fallback_sent_folder",
     "get_sent_emails_for_org",
     "is_message_reply_to_email",
     "lookup_company_recipient_emails",
@@ -55,5 +70,6 @@ __all__ = [
     "normalize_subject",
     "record_reply_in_database",
     "resolve_default_imap_host",
+    "resolve_imap_sent_folder",
     "send_single_recipient_email",
 ]

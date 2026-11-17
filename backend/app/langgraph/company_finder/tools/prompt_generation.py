@@ -32,9 +32,11 @@ async def generate_search_prompt_node(state: GraphState) -> Dict[str, Any]:
         previous_prompt=previous_prompt,
     )
 
+    covered_industries = list({q.target_industry for q in result.searxng.queries if q.target_industry})
     logger.info(
         f"[PROMPT GENERATION] Attempt #{attempts}: Generated {len(result.searxng.queries)} query(ies) "
-        f"for {industries_count} industry(ies) and {len(skills_names)} skill(s)."
+        f"covering {len(covered_industries)}/{industries_count} target industry(ies): {covered_industries} "
+        f"and {len(skills_names)} skill(s)."
     )
 
     return {
