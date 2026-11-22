@@ -30,6 +30,7 @@ class JobWebhookPayload(DictCompatibleDataclass):
     status: str
     message: str
     timestamp: int = field(default_factory=unix_now)
+    user_id: Optional[str] = None
     company_id: Optional[str] = None
     email_id: Optional[str] = None
     reply_count: Optional[int] = None

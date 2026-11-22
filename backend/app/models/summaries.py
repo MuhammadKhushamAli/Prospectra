@@ -43,6 +43,7 @@ class CandidateCompanySummary(DictCompatibleDataclass):
     company_name: str
     domain: str
     website: Optional[str]
+    discovered_for_industry: Optional[str]
     page_title: str
     meta_description: str
     search_snippet: Optional[str]
@@ -59,6 +60,7 @@ class CandidateCompanySummary(DictCompatibleDataclass):
             company_name=company.name,
             domain=company.domain,
             website=company.website,
+            discovered_for_industry=(company.industry or "").strip() or None,
             page_title=(scraped.title if scraped else None) or company.name,
             meta_description=scraped.meta_description if scraped else "",
             search_snippet=company.search_snippet,

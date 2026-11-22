@@ -69,14 +69,14 @@ async def verify_emails_node(state: GraphState) -> Dict[str, Any]:
             if r_res.is_reachable == "unknown":
                 unknown_count += 1
 
-        if total_checked_count > 0 and unknown_count == len(email_cache) and len(email_cache) > 0:
-            warning_msg = (
-                "Reacher email verification warning: All verified emails returned 'unknown'. "
-                "Outbound TCP port 25 may be blocked by your ISP or hosting provider."
+        if len(email_cache) > 0 and unknown_count == len(email_cache):
+            err_msg = (
+                "Outbound TCP port 25 is blocked by your ISP or hosting provider. "
+                "Reacher cannot perform live SMTP verification and all emails returned 'unknown'. "
+                "Please enable port 25 or deploy to a host with open port 25."
             )
-            logger.warning(f"[EMAIL VERIFICATION] {warning_msg}")
-            if warning_msg not in errors:
-                errors.append(warning_msg)
+            logger.error(f"[EMAIL VERIFICATION] {err_msg}")
+            raise RuntimeError(err_msg)
 
     total_reachable_emails = sum(len(c.emails or []) for c in verified_companies)
     logger.info(

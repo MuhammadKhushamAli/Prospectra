@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import logging
 import sys
 import traceback
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Sequence
 
 from app.utils.constants.logging_constants import (
     BANNER_LINE,
@@ -43,56 +44,116 @@ def yellow(text: Any, bold: bool = True) -> str:
     return color_text(text, BOLD_YELLOW if bold else YELLOW)
 
 
+DIVIDER_LINE = "------------------------------------------------------------------------"
+SECTION_BORDER = "========================================================================"
+
+
+def _utc_timestamp() -> str:
+    """Return compact HH:MM:SS UTC timestamp for terminal log headers."""
+    return datetime.now(timezone.utc).strftime("%H:%M:%S")
+
+
 class NodeLogger:
-    """Logger that prints formatted output using the node's assigned distinct color."""
+    """Logger that prints clearly separated, colored output for Docker Desktop terminal inspection."""
 
     def __init__(self, node_name: str, phase_name: str = "", color: Optional[str] = None):
         self.node_name = node_name
         self.phase_name = phase_name
         self.color = color or NODE_COLORS.get(node_name, BOLD_CYAN)
 
+    def divider(self) -> None:
+        """Print a subtle horizontal divider line."""
+        print(f"{DIM}{DIVIDER_LINE}{RESET}", flush=True)
+
     def banner(self, title: str) -> None:
         """Print a prominent phase banner in the node's color."""
-        print(f"\n{self.color}{BANNER_LINE}{RESET}")
-        print(f"{self.color}{title}{RESET}")
-        print(f"{self.color}{BANNER_LINE}{RESET}")
+        block = (
+            f"\n{self.color}{SECTION_BORDER}{RESET}\n"
+            f"{self.color}[{_utc_timestamp()}] {title}{RESET}\n"
+            f"{self.color}{SECTION_BORDER}{RESET}\n"
+        )
+        print(block, flush=True)
+
+    def section(self, title: str, lines: Sequence[str] = ()) -> None:
+        """Print an atomic, clearly separated multi-line log block for Docker Desktop readability."""
+        parts = [
+            "",
+            f"{self.color}{SECTION_BORDER}{RESET}",
+            f"{self.color}[{_utc_timestamp()}] {title}{RESET}",
+        ]
+        if lines:
+            parts.append(f"{DIM}{DIVIDER_LINE}{RESET}")
+            for line in lines:
+                parts.append(f"{self.color}  {line}{RESET}")
+        parts.append(f"{self.color}{SECTION_BORDER}{RESET}")
+        parts.append("")
+        print("\n".join(parts), flush=True)
 
     def header(self, msg: str) -> None:
         """Print a phase header or summary header in the node's color."""
-        print(f"{self.color}{msg}{RESET}")
+        print(f"\n{self.color}[{_utc_timestamp()}] {msg}{RESET}", flush=True)
 
     def info(self, msg: str) -> None:
-        """Print informational text in the node's color."""
-        print(f"{self.color}{msg}{RESET}")
+        """Print informational text clearly separated by a divider line."""
+        block = (
+            f"\n{DIM}{DIVIDER_LINE}{RESET}\n"
+            f"{self.color}[{_utc_timestamp()}] {msg}{RESET}\n"
+            f"{DIM}{DIVIDER_LINE}{RESET}"
+        )
+        print(block, flush=True)
 
     def item(self, msg: str) -> None:
         """Print an indented item or detail."""
-        print(f"{self.color}  {msg}{RESET}")
+        print(f"{self.color}  {msg}{RESET}", flush=True)
 
     def success(self, msg: str) -> None:
-        """Print a success confirmation in bold green."""
-        print(f"{BOLD_GREEN}{msg}{RESET}")
+        """Print a success confirmation in bold green with clear separation."""
+        block = (
+            f"\n{DIM}{DIVIDER_LINE}{RESET}\n"
+            f"{BOLD_GREEN}[{_utc_timestamp()}] {msg}{RESET}\n"
+            f"{DIM}{DIVIDER_LINE}{RESET}"
+        )
+        print(block, flush=True)
 
     def warning(self, msg: str) -> None:
-        """Print a warning in bold yellow."""
-        print(f"{BOLD_YELLOW}{msg}{RESET}")
+        """Print a warning in bold yellow with clear separation."""
+        block = (
+            f"\n{DIM}{DIVIDER_LINE}{RESET}\n"
+            f"{BOLD_YELLOW}[{_utc_timestamp()}] {msg}{RESET}\n"
+            f"{DIM}{DIVIDER_LINE}{RESET}"
+        )
+        print(block, flush=True)
 
     def error(self, msg: str, exc: Optional[BaseException] = None) -> None:
-        """Print an error message in bold red."""
-        print(f"{BOLD_RED}{msg}{RESET}")
+        """Print an error message in bold red with clear separation."""
+        parts = [
+            "",
+            f"{BOLD_RED}{SECTION_BORDER}{RESET}",
+            f"{BOLD_RED}[{_utc_timestamp()}] {msg}{RESET}",
+        ]
         if exc is not None:
             tb_lines = traceback.format_exception(type(exc), exc, exc.__traceback__)
-            print(f"{BOLD_RED}{''.join(tb_lines)}{RESET}")
+            parts.append(f"{BOLD_RED}{''.join(tb_lines)}{RESET}")
+        parts.append(f"{BOLD_RED}{SECTION_BORDER}{RESET}")
+        parts.append("")
+        print("\n".join(parts), flush=True)
 
     def exception(self, msg: str, exc: Optional[BaseException] = None) -> None:
-        """Print an exception header and full traceback in bold red."""
-        print(f"{BOLD_RED}[EXCEPTION] {msg}{RESET}")
+        """Print an exception header and full traceback in bold red with clear separation."""
+        parts = [
+            "",
+            f"{BOLD_RED}{SECTION_BORDER}{RESET}",
+            f"{BOLD_RED}[{_utc_timestamp()}] [EXCEPTION] {msg}{RESET}",
+        ]
         if exc is not None:
             tb_lines = traceback.format_exception(type(exc), exc, exc.__traceback__)
-            print(f"{BOLD_RED}{''.join(tb_lines)}{RESET}")
+            parts.append(f"{BOLD_RED}{''.join(tb_lines)}{RESET}")
         elif sys.exc_info()[0] is not None:
             tb_lines = traceback.format_exc()
-            print(f"{BOLD_RED}{tb_lines}{RESET}")
+            parts.append(f"{BOLD_RED}{tb_lines}{RESET}")
+        parts.append(f"{BOLD_RED}{SECTION_BORDER}{RESET}")
+        parts.append("")
+        print("\n".join(parts), flush=True)
 
 
 class ColoredLoggingFormatter(logging.Formatter):
@@ -128,7 +189,7 @@ class ColoredLoggingFormatter(logging.Formatter):
         if record.stack_info:
             base = f"{base}\n{BOLD_RED}{self.formatStack(record.stack_info)}{RESET}"
 
-        return base
+        return f"{base}\n"
 
     def formatException(self, ei: Any) -> str:
         tb_lines = super().formatException(ei)

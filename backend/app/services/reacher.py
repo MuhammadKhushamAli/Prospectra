@@ -12,7 +12,6 @@ from app.services.helpers.reacher_helpers import (
 )
 from app.utils.constants.prospecting_constants import (
     REACHER_ACCEPT_RISKY_DEFAULT,
-    REACHER_ACCEPT_UNKNOWN_IF_MX_VALID,
     REACHER_BASE_URL,
     REACHER_SECRET,
     REACHER_TIMEOUT,
@@ -35,7 +34,6 @@ class ReacherResult:
 def is_acceptable_email(
     result: ReacherResult,
     accept_risky: Optional[bool] = None,
-    accept_unknown_if_mx: Optional[bool] = None,
 ) -> bool:
     """Determine whether a Reacher email verification result qualifies as reachable."""
     if result.is_disposable:
@@ -48,12 +46,6 @@ def is_acceptable_email(
         accept_risky if accept_risky is not None else REACHER_ACCEPT_RISKY_DEFAULT
     )
     if should_accept_risky and result.is_reachable == "risky" and result.is_catch_all:
-        return True
-
-    should_accept_unknown_mx = (
-        accept_unknown_if_mx if accept_unknown_if_mx is not None else REACHER_ACCEPT_UNKNOWN_IF_MX_VALID
-    )
-    if should_accept_unknown_mx and result.is_reachable == "unknown" and result.accepts_mail:
         return True
 
     return False
@@ -102,7 +94,6 @@ async def check_reacher_health(client: httpx.AsyncClient) -> bool:
 
 __all__ = [
     "REACHER_ACCEPT_RISKY_DEFAULT",
-    "REACHER_ACCEPT_UNKNOWN_IF_MX_VALID",
     "REACHER_BASE_URL",
     "REACHER_SECRET",
     "REACHER_TIMEOUT",

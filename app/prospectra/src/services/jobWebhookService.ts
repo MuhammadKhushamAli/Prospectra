@@ -98,6 +98,7 @@ export async function sendMobileJobNotification(
 export function subscribeToJobWebhooks(
   orgId: string | null | undefined,
   onWebhookEvent: (event: JobWebhookEvent) => void,
+  onReconnect?: () => void,
 ): () => void {
   const baseURL = process.env.EXPO_PUBLIC_BACKEND_URL;
   if (!baseURL || !orgId) {
@@ -114,12 +115,41 @@ export function subscribeToJobWebhooks(
 
   let ws: WebSocket | null = null;
   let isClosedIntentionally = false;
+  let hasConnectedOnce = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let pingTimer: ReturnType<typeof setInterval> | null = null;
+
+  const clearPing = () => {
+    if (pingTimer) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+  };
 
   const connect = () => {
     if (isClosedIntentionally) return;
+    clearPing();
     try {
       ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        // Keep connection alive through mobile NAT / reverse proxies during long-running jobs
+        clearPing();
+        pingTimer = setInterval(() => {
+          try {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+              ws.send("ping");
+            }
+          } catch {
+            // Ignore transient send error; onclose handles reconnect
+          }
+        }, 25000);
+
+        if (hasConnectedOnce) {
+          onReconnect?.();
+        }
+        hasConnectedOnce = true;
+      };
 
       ws.onmessage = (messageEvent) => {
         try {
@@ -133,6 +163,7 @@ export function subscribeToJobWebhooks(
       };
 
       ws.onclose = () => {
+        clearPing();
         if (!isClosedIntentionally) {
           reconnectTimer = setTimeout(connect, 3000);
         }
@@ -142,6 +173,7 @@ export function subscribeToJobWebhooks(
         // Error will be followed by onclose which schedules reconnect
       };
     } catch {
+      clearPing();
       if (!isClosedIntentionally) {
         reconnectTimer = setTimeout(connect, 3000);
       }
@@ -152,6 +184,7 @@ export function subscribeToJobWebhooks(
 
   return () => {
     isClosedIntentionally = true;
+    clearPing();
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;

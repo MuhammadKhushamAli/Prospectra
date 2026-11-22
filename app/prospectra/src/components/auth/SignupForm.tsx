@@ -11,7 +11,10 @@ import { isFreeEmailProvider } from "../../validation/domainValidation";
 
 export type { SignupFormProps };
 
-export default function SignupForm({ onSubmit }: SignupFormProps) {
+export default function SignupForm({
+  onSubmit,
+  isLoading = false,
+}: SignupFormProps) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -54,7 +57,8 @@ export default function SignupForm({ onSubmit }: SignupFormProps) {
       />
       <View style={styles.submitWrap}>
         <Button
-          label={authCopy.actions.signup}
+          label={isLoading ? "Signing up..." : authCopy.actions.signup}
+          disabled={isLoading}
           onPress={() =>
             onSubmit?.({ fullName, email, password }, confirmPassword)
           }

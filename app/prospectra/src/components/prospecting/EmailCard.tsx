@@ -157,6 +157,7 @@ export function EmailCard({ email, onPress, colors }: EmailCardProps) {
         <Text
           style={[styles.cardMetaText, { color: colors.textSecondary }]}
           numberOfLines={1}
+          ellipsizeMode="tail"
         >
           AI Personalized Outreach
         </Text>
@@ -190,6 +191,7 @@ export function EmailCard({ email, onPress, colors }: EmailCardProps) {
                       replyCount > 0 ? colors.success : colors.textSecondary,
                   },
                 ]}
+                numberOfLines={1}
               >
                 {replyCount} {replyCount === 1 ? "Reply" : "Replies"}
               </Text>
@@ -222,6 +224,7 @@ export function EmailCard({ email, onPress, colors }: EmailCardProps) {
                         : colors.warning,
                   },
                 ]}
+                numberOfLines={1}
               >
                 {verificationScore}% Verified
               </Text>
@@ -244,6 +247,7 @@ export function EmailCard({ email, onPress, colors }: EmailCardProps) {
                 styles.cardShowDetailText,
                 { color: replyCount > 0 ? colors.success : colors.text },
               ]}
+              numberOfLines={1}
             >
               {replyCount > 0
                 ? `View ${replyCount === 1 ? "Reply" : "Replies"}`
@@ -290,26 +294,31 @@ const styles = StyleSheet.create({
   },
   cardHeaderInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   cardTitle: {
     fontFamily: "DMSansSemiBold",
     fontSize: tokens.fontSize.md,
     lineHeight: 22,
+    flexShrink: 1,
   },
   domainRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
+    minWidth: 0,
   },
   cardSubtext: {
     fontFamily: "DMSans",
     fontSize: tokens.fontSize.xs,
     lineHeight: 16,
+    flexShrink: 1,
   },
   cardRightGroup: {
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 0,
     gap: tokens.spacing.xs,
   },
   compactStatusChip: {
@@ -351,6 +360,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: tokens.spacing.sm,
     paddingTop: tokens.spacing.sm,
     borderTopWidth: 1,
   },
@@ -358,10 +368,14 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans",
     fontSize: tokens.fontSize.xs,
     lineHeight: 16,
+    flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
   },
   cardMetaRightGroup: {
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 0,
     gap: tokens.spacing.xs,
   },
   miniMatchBadge: {
@@ -369,6 +383,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: tokens.radius.full,
     borderWidth: 1,
+    flexShrink: 0,
   },
   miniMatchText: {
     fontFamily: "DMSansSemiBold",
@@ -383,6 +398,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: tokens.radius.sm,
     borderWidth: 1,
+    flexShrink: 0,
   },
   cardShowDetailText: {
     fontFamily: "DMSansMedium",

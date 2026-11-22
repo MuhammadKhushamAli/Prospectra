@@ -25,6 +25,7 @@ class GraphState(TypedDict, total=False):
     search_feedback: str
     seen_domains: List[str]
     search_attempts: int
+    max_search_attempts: int
     same_prompt_retries: int
     same_prompt_retry_active: bool
     pipeline_stats: Dict[str, Any]

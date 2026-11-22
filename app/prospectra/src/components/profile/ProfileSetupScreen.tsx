@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -19,6 +18,7 @@ import NotificationBanner from "../ui/NotificationBanner";
 import ProfileSetupHeader from "./ProfileSetupHeader";
 import ProfileSetupForm from "./ProfileSetupForm";
 import ProfileSetupFooterLink from "./ProfileSetupFooterLink";
+import PLoader from "../ui/PLoader";
 import type { NotificationVariant } from "../../types/ui";
 import {
   notificationVariant,
@@ -125,7 +125,7 @@ export default function ProfileSetupScreen() {
       <View
         style={[styles.loadingScreen, { backgroundColor: colors.background }]}
       >
-        <ActivityIndicator size="large" color={colors.primary} />
+        <PLoader isLoading={true} fullScreen />
       </View>
     );
   }

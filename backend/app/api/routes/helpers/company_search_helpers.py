@@ -10,17 +10,26 @@ from app.api.routes.helpers.jobs_helpers import (
     broadcast_job_webhook,
     build_started_webhook_payload,
 )
-from app.core.arq_config import enqueue_arq_job
+from app.core.arq_config import (
+    acquire_user_search_lock,
+    enqueue_arq_job,
+    release_user_search_lock,
+    set_user_search_lock_job_id,
+)
+from app.core.logging_config import get_node_logger
 from app.langgraph.company_finder.graph import run_prospect_workflow
 from app.models.job_models import CompanyStatusTransitionResponse
 from app.services.supabase import get_supabase_client
 from app.utils.constants.db_tables import COMPANIES_TABLE, EMAILS_TABLE, ORGANIZATIONS_TABLE
 from app.utils.constants.prospecting_constants import (
     DEFAULT_PENDING_THRESHOLD,
+    MAX_SEARCH_ATTEMPTS,
     MAX_STALLED_RUNS,
     PENDING_STATUSES,
 )
 from app.utils.helpers.db_status_helpers import revert_company_status_to_pending
+
+logger = get_node_logger("company_search")
 
 
 async def _get_threshold(org_id: str) -> int:
@@ -54,26 +63,47 @@ async def _count_pending(org_id: str, user_id: Optional[str] = None) -> int:
 
 
 async def _search_until_threshold(user_id: str, org_id: str, threshold: int) -> bool:
-    """Run the company-finder graph until pending companies for this specific user reach the threshold."""
-    stalled = 0
+    """Run the company-finder graph up to MAX_SEARCH_ATTEMPTS (3) total attempts until pending reaches threshold."""
     initial_pending = await _count_pending(org_id, user_id)
     pending = initial_pending
+    attempts_used = 0
 
-    while pending < threshold and stalled < MAX_STALLED_RUNS:
-        await run_prospect_workflow(user_id, org_id)
-        new_pending = await _count_pending(org_id, user_id)
-        stalled = stalled + 1 if new_pending <= pending else 0
-        pending = new_pending
+    while pending < threshold and attempts_used < MAX_SEARCH_ATTEMPTS:
+        remaining_attempts = MAX_SEARCH_ATTEMPTS - attempts_used
+        result = await run_prospect_workflow(
+            user_id,
+            org_id,
+            max_attempts=remaining_attempts,
+        )
+        run_attempts = max(1, int((result or {}).get("search_attempts") or 1))
+        attempts_used += run_attempts
+        pending = await _count_pending(org_id, user_id)
+
+        logger.info(
+            f"[COMPANY SEARCH] Attempt budget {attempts_used}/{MAX_SEARCH_ATTEMPTS} "
+            f"for user={user_id}: pending={pending}/{threshold}."
+        )
+
+        if attempts_used >= MAX_SEARCH_ATTEMPTS:
+            logger.info(
+                f"[COMPANY SEARCH] Reached max search attempts ({attempts_used}/{MAX_SEARCH_ATTEMPTS}) "
+                f"for user={user_id} — terminating search."
+            )
+            break
 
     return pending > initial_pending or pending >= threshold
 
 
 async def _trigger_search_if_below_threshold(user_id: str, org_id: str) -> Optional[str]:
-    """Check pending count for the specific user and trigger company search workflow only if no pending companies remain."""
+    """Check pending count for the specific user and trigger company search only if idle and no pending companies remain."""
     try:
         pending = await _count_pending(org_id, user_id)
         threshold = await _get_threshold(org_id)
         if pending == 0:
+            lock_acquired, active_job_id = await acquire_user_search_lock(user_id)
+            if not lock_acquired:
+                return active_job_id
+
             job_id = await enqueue_arq_job(
                 "search_companies_arq_task",
                 user_id,
@@ -81,15 +111,18 @@ async def _trigger_search_if_below_threshold(user_id: str, org_id: str) -> Optio
                 threshold,
             )
             if job_id:
+                await set_user_search_lock_job_id(user_id, job_id)
                 await broadcast_job_webhook(
                     build_started_webhook_payload(
                         job_id=job_id,
                         task_name="search_companies_arq_task",
                         org_id=org_id,
+                        user_id=user_id,
                         message="Company search started. Discovering target companies...",
                     )
                 )
                 return job_id
+            await release_user_search_lock(user_id)
     except Exception as exc:
         print(f"Warning: Failed to trigger company search refill: {exc}")
     return None

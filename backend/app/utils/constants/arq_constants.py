@@ -12,6 +12,7 @@ ARQ_MAX_JOBS: int = int(os.getenv("ARQ_MAX_JOBS", "10"))
 BACKEND_INTERNAL_URL: str = os.getenv("BACKEND_INTERNAL_URL", "http://127.0.0.1:8000")
 WEBHOOK_JOB_STATUS_PATH: str = "/api/v1/webhooks/job-status"
 JOB_STATUS_PREFIX: str = "prospectra:job:status:"
+USER_ACTIVE_SEARCH_PREFIX: str = "prospectra:active_search:user:"
 
 DEFAULT_REDIS_HOST: str = "127.0.0.1"
 DEFAULT_REDIS_PORT: int = 6379

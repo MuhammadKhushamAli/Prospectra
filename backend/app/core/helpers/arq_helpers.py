@@ -66,7 +66,23 @@ def deserialize_job_status_record(raw_status: bytes | str) -> dict[str, Any]:
 
 
 async def post_webhook_payload(payload: dict[str, Any]) -> None:
-    """POST a job lifecycle webhook payload to the internal backend webhook endpoint."""
-    url = f"{BACKEND_INTERNAL_URL.rstrip('/')}{WEBHOOK_JOB_STATUS_PATH}"
-    async with httpx.AsyncClient(timeout=5.0) as client:
-        await client.post(url, json=payload)
+    """POST a job lifecycle webhook payload to the backend webhook endpoint with internal fallbacks."""
+    configured_base = (os.getenv("BACKEND_INTERNAL_URL") or BACKEND_INTERNAL_URL).strip().rstrip("/")
+    candidate_bases: list[str] = []
+    for base in (configured_base, "http://backend-api:8000", "http://127.0.0.1:8000"):
+        if base and base not in candidate_bases:
+            candidate_bases.append(base)
+
+    last_err: Exception | None = None
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        for base in candidate_bases:
+            url = f"{base}{WEBHOOK_JOB_STATUS_PATH}"
+            try:
+                resp = await client.post(url, json=payload)
+                resp.raise_for_status()
+                return
+            except Exception as exc:
+                last_err = exc
+
+    if last_err is not None:
+        raise last_err

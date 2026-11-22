@@ -22,6 +22,7 @@ from app.utils.constants.arq_constants import (
     ARQ_QUEUE_NAME,
     BACKEND_INTERNAL_URL,
     JOB_STATUS_PREFIX,
+    USER_ACTIVE_SEARCH_PREFIX,
     WEBHOOK_JOB_STATUS_PATH,
 )
 from app.utils.helpers.time_helpers import unix_now
@@ -97,6 +98,7 @@ async def trigger_job_webhook(
     org_id: str,
     status: str,
     message: str,
+    user_id: str | None = None,
     company_id: str | None = None,
     email_id: str | None = None,
     reply_count: int | None = None,
@@ -112,6 +114,7 @@ async def trigger_job_webhook(
         job_id=job_id,
         task_name=task_name,
         org_id=org_id,
+        user_id=user_id,
         company_id=company_id,
         email_id=email_id,
         reply_count=reply_count,
@@ -198,6 +201,131 @@ async def enqueue_arq_job(
         return None
 
 
+_TERMINAL_LOCK_STATUSES = {"done", "failed", "not_done", "cancelled", "timeout", "error"}
+
+
+def _user_search_lock_key(user_id: str) -> str:
+    return f"{USER_ACTIVE_SEARCH_PREFIX}{user_id.strip()}"
+
+
+async def get_user_active_search_job(
+    user_id: str,
+    redis_conn: Any | None = None,
+) -> str | None:
+    """Return the active search job_id for a specific user, or None if idle."""
+    if not user_id or not user_id.strip():
+        return None
+    pool = redis_conn or await get_arq_pool()
+    if pool is None:
+        return None
+    try:
+        raw = await pool.get(_user_search_lock_key(user_id))
+        if not raw:
+            return None
+        return raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
+    except Exception:
+        return None
+
+
+async def acquire_user_search_lock(
+    user_id: str,
+    job_id: str | None = None,
+    redis_conn: Any | None = None,
+) -> tuple[bool, str | None]:
+    """Atomically acquire a per-user active search lock in Redis (strictly user-level, never org-level).
+
+    Returns `(True, None)` if acquired, or `(False, active_job_id)` if another search
+    is already queued or running for this user. Automatically clears stale locks whose
+    tracked job has already reached a terminal status.
+    """
+    if not user_id or not user_id.strip():
+        return True, None
+    pool = redis_conn or await get_arq_pool()
+    if pool is None:
+        return True, None
+
+    key = _user_search_lock_key(user_id)
+    lock_val = (job_id or "pending").strip()
+    ttl = max(120, ARQ_JOB_TIMEOUT_SECONDS + 60)
+
+    try:
+        acquired = await pool.set(key, lock_val, ex=ttl, nx=True)
+        if acquired:
+            return True, None
+
+        existing_raw = await pool.get(key)
+        existing_id = (
+            existing_raw.decode("utf-8")
+            if isinstance(existing_raw, bytes)
+            else (str(existing_raw) if existing_raw else None)
+        )
+
+        # Recover automatically if the locked job already finished/failed/timed out
+        if existing_id and existing_id != "pending":
+            try:
+                raw_status = await pool.get(f"{JOB_STATUS_PREFIX}{existing_id}")
+                if raw_status:
+                    parsed = deserialize_job_status_record(raw_status)
+                    st = str(parsed.get("status") or "").lower()
+                    if st in _TERMINAL_LOCK_STATUSES:
+                        await pool.delete(key)
+                        reacquired = await pool.set(key, lock_val, ex=ttl, nx=True)
+                        if reacquired:
+                            return True, None
+            except Exception:
+                pass
+
+        return False, (None if existing_id == "pending" else existing_id)
+    except Exception as exc:
+        logger.warning(f"[ARQ LOCK] Could not check/acquire search lock for user {user_id}: {exc}")
+        return True, None
+
+
+async def set_user_search_lock_job_id(
+    user_id: str,
+    job_id: str,
+    redis_conn: Any | None = None,
+) -> None:
+    """Bind the active per-user search lock to the concrete ARQ `job_id`."""
+    if not user_id or not user_id.strip() or not job_id:
+        return
+    pool = redis_conn or await get_arq_pool()
+    if pool is None:
+        return
+    ttl = max(120, ARQ_JOB_TIMEOUT_SECONDS + 60)
+    try:
+        await pool.set(_user_search_lock_key(user_id), job_id, ex=ttl)
+    except Exception as exc:
+        logger.warning(f"[ARQ LOCK] Failed to update search lock job_id for user {user_id}: {exc}")
+
+
+async def release_user_search_lock(
+    user_id: str,
+    job_id: str | None = None,
+    redis_conn: Any | None = None,
+) -> None:
+    """Release the per-user active search lock if owned by `job_id` (or unconditionally when `job_id` is None)."""
+    if not user_id or not user_id.strip():
+        return
+    pool = redis_conn or await get_arq_pool()
+    if pool is None:
+        return
+    key = _user_search_lock_key(user_id)
+    try:
+        if job_id:
+            current_raw = await pool.get(key)
+            current_val = (
+                current_raw.decode("utf-8")
+                if isinstance(current_raw, bytes)
+                else (str(current_raw) if current_raw else None)
+            )
+            if current_val and current_val not in (job_id, "pending"):
+                return
+        await pool.delete(key)
+    except Exception as exc:
+        logger.warning(f"[ARQ LOCK] Failed to release search lock for user {user_id}: {exc}")
+
+
 __all__ = [
     "ARQ_JOB_TIMEOUT_SECONDS",
     "ARQ_KEEP_RESULT_SECONDS",
@@ -205,12 +333,17 @@ __all__ = [
     "ARQ_QUEUE_NAME",
     "BACKEND_INTERNAL_URL",
     "JOB_STATUS_PREFIX",
+    "USER_ACTIVE_SEARCH_PREFIX",
     "WEBHOOK_JOB_STATUS_PATH",
+    "acquire_user_search_lock",
     "close_arq_pool",
     "enqueue_arq_job",
     "get_arq_pool",
     "get_job_status",
     "get_redis_settings",
+    "get_user_active_search_job",
+    "release_user_search_lock",
+    "set_user_search_lock_job_id",
     "trigger_job_webhook",
     "update_job_status",
 ]

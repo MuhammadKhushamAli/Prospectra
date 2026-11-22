@@ -37,6 +37,7 @@ import { checkUserOnboardingStatus } from "../../services/onboardingService";
 import {
   ensureMobileNotificationPermissions,
   fetchProspectingData,
+  fetchJobStatus,
   initiateCompanyFinder,
   requestEmailGeneration,
   sendMobileJobNotification,
@@ -64,6 +65,7 @@ import { CompanyFilterBar } from "./CompanyFilterBar";
 import { EmailFilterBar } from "./EmailFilterBar";
 import NotificationBanner from "../ui/NotificationBanner";
 import type { NotificationVariant } from "../../types/ui";
+import PLoader from "../ui/PLoader";
 
 export default function ProspectingScreen() {
   const colors = useTheme();
@@ -107,6 +109,8 @@ export default function ProspectingScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isFindingCompanies, setIsFindingCompanies] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const activeSearchJobIdRef = useRef<string | null>(null);
   const [notification, setNotification] = useState<{
     variant: NotificationVariant;
     message: string;
@@ -265,192 +269,244 @@ export default function ProspectingScreen() {
   useEffect(() => {
     if (!orgId) return;
 
-    const unsubscribeWebhooks = subscribeToJobWebhooks(orgId, (event) => {
-      if (event.task_name === "search_companies_arq_task") {
-        if (event.status === "started") {
-          setIsFindingCompanies(true);
-          void sendMobileJobNotification(
-            "Company Search Started",
-            event.message ||
-              "Company search started. Discovering target companies...",
-          );
-        } else if (event.status === "done") {
-          setIsFindingCompanies(false);
-          void sendMobileJobNotification(
-            "Company Search Completed",
-            event.message ||
-              "Company search completed! Discovered companies are ready for review.",
-          );
-          void loadData();
-        } else if (event.status === "failed" || event.status === "not_done") {
-          setIsFindingCompanies(false);
-          void sendMobileJobNotification(
-            "Company Search Failed",
-            event.message ||
-              "Company search failed. Please retry fetching companies.",
-          );
-        }
-      } else if (event.task_name === "write_email_arq_task") {
-        if (event.status === "started") {
-          void sendMobileJobNotification(
-            "Email Generation Started",
-            event.message || "Outreach email generation started...",
-          );
-        } else if (event.status === "done") {
-          void sendMobileJobNotification(
-            "Email Draft Ready",
-            event.message ||
-              "Outreach email draft generated and ready for review!",
-          );
-          void loadData();
-        } else if (event.status === "failed" || event.status === "not_done") {
-          void sendMobileJobNotification(
-            "Email Generation Failed",
-            event.message || "Outreach email generation failed.",
-          );
-          void loadData();
-        }
-      } else if (event.task_name === "send_email_arq_task") {
-        if (event.status === "started") {
-          setEmails((prev) =>
-            prev.map((e) =>
-              (event.email_id && e.id === event.email_id) ||
-              (!event.email_id && event.company_id && e.company_id === event.company_id)
-                ? { ...e, status: "approved" }
-                : e,
-            ),
-          );
-          setSelectedEmail((prev) => {
-            if (!prev) return prev;
-            if (
-              (event.email_id && prev.id === event.email_id) ||
-              (!event.email_id && event.company_id && prev.company_id === event.company_id)
-            ) {
-              return { ...prev, status: "approved" };
-            }
-            return prev;
-          });
-          pushAppNotification(
-            "success",
-            event.message || "Sending outreach email...",
-          );
-        } else if (event.status === "done") {
-          const nowIso = new Date().toISOString();
-          setEmails((prev) =>
-            prev.map((e) =>
-              (event.email_id && e.id === event.email_id) ||
-              (!event.email_id && event.company_id && e.company_id === event.company_id)
-                ? { ...e, status: "sent", sent_at: nowIso }
-                : e,
-            ),
-          );
-          setSelectedEmail((prev) => {
-            if (!prev) return prev;
-            if (
-              (event.email_id && prev.id === event.email_id) ||
-              (!event.email_id && event.company_id && prev.company_id === event.company_id)
-            ) {
-              return { ...prev, status: "sent", sent_at: nowIso };
-            }
-            return prev;
-          });
-          void sendMobileJobNotification(
-            "Outreach Email Sent",
-            event.message || "Outreach email sent successfully!",
-          );
-          pushAppNotification(
-            "success",
-            event.message || "Outreach email sent successfully!",
-          );
-          void loadData();
-        } else if (event.status === "failed" || event.status === "not_done") {
-          setEmails((prev) =>
-            prev.map((e) =>
-              (event.email_id && e.id === event.email_id) ||
-              (!event.email_id && event.company_id && e.company_id === event.company_id)
-                ? { ...e, status: "draft" }
-                : e,
-            ),
-          );
-          setSelectedEmail((prev) => {
-            if (!prev) return prev;
-            if (
-              (event.email_id && prev.id === event.email_id) ||
-              (!event.email_id && event.company_id && prev.company_id === event.company_id)
-            ) {
-              return { ...prev, status: "draft" };
-            }
-            return prev;
-          });
-          void sendMobileJobNotification(
-            "Email Send Failed",
-            event.message || "Failed to send outreach email.",
-          );
-          pushAppNotification(
-            "error",
-            event.message || "Failed to send outreach email.",
-          );
-          void loadData();
-        }
-      } else if (
-        event.task_name === "email_reply_detected" ||
-        event.task_name === "check_email_replies_arq_task"
-      ) {
-        if (event.status === "done") {
-          if (event.task_name === "email_reply_detected") {
-            const updateWithReply = (e: EmailProspect): EmailProspect => {
-              const matches =
-                (event.email_id && e.id === event.email_id) ||
-                (!event.email_id && event.company_id && e.company_id === event.company_id);
-              if (!matches) return e;
-              const incomingReplies =
-                event.replies && event.replies.length > 0
-                  ? event.replies
-                  : [
-                      ...(e.replies || []),
-                      {
-                        id: `reply-${e.id}-${Date.now()}`,
-                        sender: event.reply_from || e.recipient_email || "Prospect",
-                        subject: event.reply_subject || `Re: ${e.subject}`,
-                        snippet: event.reply_snippet || event.message || "Reply received.",
-                        date: event.replied_at || new Date().toISOString(),
-                      },
-                    ];
-              const nextCount =
-                typeof event.reply_count === "number" && event.reply_count > 0
-                  ? event.reply_count
-                  : incomingReplies.length;
-              return {
-                ...e,
-                status: "replied",
-                reply_count: nextCount,
-                reply_from: event.reply_from ?? e.reply_from,
-                reply_subject: event.reply_subject ?? e.reply_subject,
-                reply_snippet: event.reply_snippet ?? e.reply_snippet,
-                replied_at: event.replied_at ?? new Date().toISOString(),
-                replies: incomingReplies,
-              };
-            };
-            setEmails((prev) => prev.map(updateWithReply));
-            setSelectedEmail((prev) => (prev ? updateWithReply(prev) : prev));
-          }
-          void sendMobileJobNotification(
-            "Prospect Response Received!",
-            event.message || "A new reply was received to your outreach email!",
-          );
-          pushAppNotification(
-            "success",
-            event.message || "New reply received from prospect!",
-          );
-          void loadData();
-        }
+    const isFailureStatus = (status: string) =>
+      status === "failed" ||
+      status === "not_done" ||
+      status === "cancelled" ||
+      status === "timeout" ||
+      status === "error";
+
+    const handleReconnectSync = async () => {
+      const jobId = activeSearchJobIdRef.current;
+      if (!jobId) return;
+      const info = await fetchJobStatus(jobId);
+      if (!info) return;
+      const st = String(info.status || "").toLowerCase();
+      if (st === "done") {
+        activeSearchJobIdRef.current = null;
+        setIsFindingCompanies(false);
+        setSearchError(null);
+        void loadData();
+      } else if (isFailureStatus(st)) {
+        const errMsg =
+          info.error || "Company search timed out or failed. Please try again.";
+        activeSearchJobIdRef.current = null;
+        setIsFindingCompanies(false);
+        setSearchError(errMsg);
+        pushAppNotification("error", errMsg);
       }
-    });
+    };
+
+    const unsubscribeWebhooks = subscribeToJobWebhooks(
+      orgId,
+      (event) => {
+        if (event.task_name === "search_companies_arq_task") {
+          // Scope search lifecycle events strictly per user (never block or affect other users in the same org)
+          if (event.user_id && currentUserId && event.user_id !== currentUserId) {
+            return;
+          }
+          if (event.status === "started") {
+            setIsFindingCompanies(true);
+            setSearchError(null);
+            if (event.job_id) {
+              activeSearchJobIdRef.current = event.job_id;
+            }
+            void sendMobileJobNotification(
+              "Company Search Started",
+              event.message ||
+                "Company search started. Discovering target companies...",
+            );
+          } else if (event.status === "done") {
+            activeSearchJobIdRef.current = null;
+            setIsFindingCompanies(false);
+            setSearchError(null);
+            void sendMobileJobNotification(
+              "Company Search Completed",
+              event.message ||
+                "Company search completed! Discovered companies are ready for review.",
+            );
+            pushAppNotification(
+              "success",
+              event.message ||
+                "Company search completed! Discovered companies are ready for review.",
+            );
+            void loadData();
+          } else if (isFailureStatus(event.status)) {
+            const errMsg =
+              event.message ||
+              "Company search timed out or failed. Please try again.";
+            activeSearchJobIdRef.current = null;
+            setIsFindingCompanies(false);
+            setSearchError(errMsg);
+            pushAppNotification("error", errMsg);
+            void sendMobileJobNotification("Company Search Failed", errMsg);
+          }
+        } else if (event.task_name === "write_email_arq_task") {
+          if (event.status === "started") {
+            void sendMobileJobNotification(
+              "Email Generation Started",
+              event.message || "Outreach email generation started...",
+            );
+          } else if (event.status === "done") {
+            void sendMobileJobNotification(
+              "Email Draft Ready",
+              event.message ||
+                "Outreach email draft generated and ready for review!",
+            );
+            void loadData();
+          } else if (isFailureStatus(event.status)) {
+            const errMsg =
+              event.message ||
+              "Outreach email generation timed out or failed. Please try again.";
+            pushAppNotification("error", errMsg);
+            void sendMobileJobNotification("Email Generation Failed", errMsg);
+            void loadData();
+          }
+        } else if (event.task_name === "send_email_arq_task") {
+          if (event.status === "started") {
+            setEmails((prev) =>
+              prev.map((e) =>
+                (event.email_id && e.id === event.email_id) ||
+                (!event.email_id && event.company_id && e.company_id === event.company_id)
+                  ? { ...e, status: "approved" }
+                  : e,
+              ),
+            );
+            setSelectedEmail((prev) => {
+              if (!prev) return prev;
+              if (
+                (event.email_id && prev.id === event.email_id) ||
+                (!event.email_id && event.company_id && prev.company_id === event.company_id)
+              ) {
+                return { ...prev, status: "approved" };
+              }
+              return prev;
+            });
+            pushAppNotification(
+              "success",
+              event.message || "Sending outreach email...",
+            );
+          } else if (event.status === "done") {
+            const nowIso = new Date().toISOString();
+            setEmails((prev) =>
+              prev.map((e) =>
+                (event.email_id && e.id === event.email_id) ||
+                (!event.email_id && event.company_id && e.company_id === event.company_id)
+                  ? { ...e, status: "sent", sent_at: nowIso }
+                  : e,
+              ),
+            );
+            setSelectedEmail((prev) => {
+              if (!prev) return prev;
+              if (
+                (event.email_id && prev.id === event.email_id) ||
+                (!event.email_id && event.company_id && prev.company_id === event.company_id)
+              ) {
+                return { ...prev, status: "sent", sent_at: nowIso };
+              }
+              return prev;
+            });
+            void sendMobileJobNotification(
+              "Outreach Email Sent",
+              event.message || "Outreach email sent successfully!",
+            );
+            pushAppNotification(
+              "success",
+              event.message || "Outreach email sent successfully!",
+            );
+            void loadData();
+          } else if (isFailureStatus(event.status)) {
+            setEmails((prev) =>
+              prev.map((e) =>
+                (event.email_id && e.id === event.email_id) ||
+                (!event.email_id && event.company_id && e.company_id === event.company_id)
+                  ? { ...e, status: "draft" }
+                  : e,
+              ),
+            );
+            setSelectedEmail((prev) => {
+              if (!prev) return prev;
+              if (
+                (event.email_id && prev.id === event.email_id) ||
+                (!event.email_id && event.company_id && prev.company_id === event.company_id)
+              ) {
+                return { ...prev, status: "draft" };
+              }
+              return prev;
+            });
+            void sendMobileJobNotification(
+              "Email Send Failed",
+              event.message || "Failed to send outreach email.",
+            );
+            pushAppNotification(
+              "error",
+              event.message || "Failed to send outreach email.",
+            );
+            void loadData();
+          }
+        } else if (
+          event.task_name === "email_reply_detected" ||
+          event.task_name === "check_email_replies_arq_task"
+        ) {
+          if (event.status === "done") {
+            if (event.task_name === "email_reply_detected") {
+              const updateWithReply = (e: EmailProspect): EmailProspect => {
+                const matches =
+                  (event.email_id && e.id === event.email_id) ||
+                  (!event.email_id && event.company_id && e.company_id === event.company_id);
+                if (!matches) return e;
+                const incomingReplies =
+                  event.replies && event.replies.length > 0
+                    ? event.replies
+                    : [
+                        ...(e.replies || []),
+                        {
+                          id: `reply-${e.id}-${Date.now()}`,
+                          sender: event.reply_from || e.recipient_email || "Prospect",
+                          subject: event.reply_subject || `Re: ${e.subject}`,
+                          snippet: event.reply_snippet || event.message || "Reply received.",
+                          date: event.replied_at || new Date().toISOString(),
+                        },
+                      ];
+                const nextCount =
+                  typeof event.reply_count === "number" && event.reply_count > 0
+                    ? event.reply_count
+                    : incomingReplies.length;
+                return {
+                  ...e,
+                  status: "replied",
+                  reply_count: nextCount,
+                  reply_from: event.reply_from ?? e.reply_from,
+                  reply_subject: event.reply_subject ?? e.reply_subject,
+                  reply_snippet: event.reply_snippet ?? e.reply_snippet,
+                  replied_at: event.replied_at ?? new Date().toISOString(),
+                  replies: incomingReplies,
+                };
+              };
+              setEmails((prev) => prev.map(updateWithReply));
+              setSelectedEmail((prev) => (prev ? updateWithReply(prev) : prev));
+            }
+            void sendMobileJobNotification(
+              "Prospect Response Received!",
+              event.message || "A new reply was received to your outreach email!",
+            );
+            pushAppNotification(
+              "success",
+              event.message || "New reply received from prospect!",
+            );
+            void loadData();
+          }
+        }
+      },
+      () => {
+        void handleReconnectSync();
+      },
+    );
 
     return () => {
       unsubscribeWebhooks();
     };
-  }, [orgId, loadData]);
+  }, [orgId, currentUserId, loadData, pushAppNotification]);
 
   const handleInitiateCompanyFinder = async () => {
     if (isFindingCompanies) return;
@@ -464,29 +520,47 @@ export default function ProspectingScreen() {
       router.replace("/profile-setup");
       return;
     }
+    setSearchError(null);
     setIsFindingCompanies(true);
 
     try {
       const res = await initiateCompanyFinder(undefined, orgId || undefined);
-      if (res.status === "threshold_met") {
+      if (res.job_id) {
+        activeSearchJobIdRef.current = res.job_id;
+      }
+      if (res.status === "already_running") {
+        setIsFindingCompanies(true);
+        setSearchError(null);
+        pushAppNotification(
+          "success",
+          res.message || "A company search is already in progress for your account.",
+        );
+      } else if (res.status === "threshold_met") {
+        activeSearchJobIdRef.current = null;
         setIsFindingCompanies(false);
+        setSearchError(null);
         void sendMobileJobNotification(
           "Company Queue Full",
           "Threshold met! Target pending prospects are already available.",
         );
+        void loadData();
       } else if (res.status === "error") {
+        const errMsg =
+          res.message || "Company search failed to start. Please try again.";
+        activeSearchJobIdRef.current = null;
         setIsFindingCompanies(false);
-        void sendMobileJobNotification(
-          "Company Search Error",
-          res.message || "Company search failed to start. Please retry.",
-        );
+        setSearchError(errMsg);
+        pushAppNotification("error", errMsg);
+        void sendMobileJobNotification("Company Search Error", errMsg);
       }
     } catch (err: any) {
+      const errMsg =
+        err?.message || "Failed to initiate company search. Please try again.";
+      activeSearchJobIdRef.current = null;
       setIsFindingCompanies(false);
-      void sendMobileJobNotification(
-        "Company Search Error",
-        err?.message || "Failed to initiate company search. Please retry.",
-      );
+      setSearchError(errMsg);
+      pushAppNotification("error", errMsg);
+      void sendMobileJobNotification("Company Search Error", errMsg);
     }
   };
 
@@ -1290,7 +1364,7 @@ export default function ProspectingScreen() {
         {/* Main List Content */}
         {isLoading ? (
           <View style={styles.centerContainer}>
-            <ActivityIndicator size="large" color={colors.primary} />
+            <PLoader isLoading={true} fullScreen={false} />
           </View>
         ) : activeTab === "companies" ? (
           <FlatList
@@ -1331,24 +1405,26 @@ export default function ProspectingScreen() {
                   />
                 </View>
                 <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                  No Companies Found
+                  {searchError ? "Company Search Interrupted" : "No Companies Found"}
                 </Text>
                 <Text
                   style={[
                     styles.emptySubtitle,
-                    { color: colors.textSecondary },
+                    { color: searchError ? colors.error : colors.textSecondary },
                   ]}
                 >
-                  {companies.length === 0
-                    ? "Your prospect pipeline is currently empty. Initiate company search to discover and verify target companies."
-                    : userRole === "founder"
-                      ? `No organization companies match the selected "${companyFilter}" filter.`
-                      : `No assigned companies match the "${companyFilter}" filter.`}
+                  {searchError
+                    ? searchError
+                    : companies.length === 0
+                      ? "Your prospect pipeline is currently empty. Initiate company search to discover and verify target companies."
+                      : userRole === "founder"
+                        ? `No organization companies match the selected "${companyFilter}" filter.`
+                        : `No assigned companies match the "${companyFilter}" filter.`}
                 </Text>
 
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Initiate Company Finder"
+                  accessibilityLabel={searchError ? "Try Again" : "Initiate Company Finder"}
                   disabled={isFindingCompanies}
                   onPress={handleInitiateCompanyFinder}
                   style={({ pressed }) => [
@@ -1374,6 +1450,22 @@ export default function ProspectingScreen() {
                         ]}
                       >
                         Searching for Prospects...
+                      </Text>
+                    </>
+                  ) : searchError ? (
+                    <>
+                      <RefreshCw
+                        size={15}
+                        color={colors.onPrimary}
+                        strokeWidth={1.75}
+                      />
+                      <Text
+                        style={[
+                          styles.initiateFinderBtnText,
+                          { color: colors.onPrimary },
+                        ]}
+                      >
+                        Try Again
                       </Text>
                     </>
                   ) : (

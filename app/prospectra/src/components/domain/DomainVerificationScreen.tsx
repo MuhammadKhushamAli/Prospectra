@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -23,6 +22,7 @@ import { getSupabaseClient } from "../../config/supabaseClient";
 import { TABLES } from "../../constants/tables";
 import { DB_KEYS } from "../../constants/dbKeys";
 import { checkUserOnboardingStatus } from "../../services/onboardingService";
+import PLoader from "../ui/PLoader";
 import { resolveUserOrgId } from "../../services/domainService";
 import NotificationBanner from "../ui/NotificationBanner";
 import Button from "../ui/Button";
@@ -267,7 +267,7 @@ export default function DomainVerificationScreen() {
       <View
         style={[styles.loadingScreen, { backgroundColor: colors.background }]}
       >
-        <ActivityIndicator size="large" color={colors.primary} />
+        <PLoader isLoading={true} fullScreen />
       </View>
     );
   }

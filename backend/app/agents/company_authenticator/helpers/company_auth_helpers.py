@@ -28,5 +28,6 @@ def build_company_auth_user_input(
         f"{json.dumps(user_summary, indent=2)}\n\n"
         f"=== CANDIDATE COMPANY PROFILE ===\n"
         f"{dataclass_to_json(candidate_summary, indent=2)}\n\n"
-        f"Evaluate this candidate company strictly according to the scoring rules."
+        f"Evaluate this candidate company fairly according to the alignment and scoring rules. "
+        f"Remember to set matched_industry to the closest exact target industry from target_industries whenever aligned."
     )

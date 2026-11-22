@@ -23,8 +23,9 @@ async def generate_search_prompt_node(state: GraphState) -> Dict[str, Any]:
     if not getattr(user_context, "target_industries", None):
         raise ValueError("Target Industries are missing from the state.")
 
+    target_industries = list(user_context.target_industries or [])
     skills_names = extract_skill_names(user_context)
-    industries_count = len(user_context.target_industries or [])
+    industries_count = len(target_industries)
 
     result = await generate_params(
         user_context=user_context,
@@ -32,11 +33,23 @@ async def generate_search_prompt_node(state: GraphState) -> Dict[str, Any]:
         previous_prompt=previous_prompt,
     )
 
-    covered_industries = list({q.target_industry for q in result.searxng.queries if q.target_industry})
-    logger.info(
-        f"[PROMPT GENERATION] Attempt #{attempts}: Generated {len(result.searxng.queries)} query(ies) "
-        f"covering {len(covered_industries)}/{industries_count} target industry(ies): {covered_industries} "
-        f"and {len(skills_names)} skill(s)."
+    queries = result.searxng.queries
+    covered_industries = list({q.target_industry for q in queries if q.target_industry})
+
+    log_lines = [
+        f"User ID          : {getattr(user_context, 'user_id', 'unknown')}",
+        f"Target Industries: {target_industries} ({len(covered_industries)}/{industries_count} covered)",
+        f"Skills ({len(skills_names)})       : {skills_names}",
+        f"Language         : {result.searxng.language} | Time Range: {result.searxng.time_range or 'any'}",
+        f"Generated Queries ({len(queries)}):",
+    ]
+    for idx, q in enumerate(queries, start=1):
+        ind_label = q.target_industry or "General"
+        log_lines.append(f"  {idx}. [{ind_label}] {q.query}")
+
+    logger.section(
+        f"[PROMPT GENERATION] Attempt #{attempts} — Search Prompt Generated",
+        log_lines,
     )
 
     return {

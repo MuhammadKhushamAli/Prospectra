@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -23,6 +22,7 @@ import {
   fetchUserProjects,
   saveUserProjects,
 } from "../../services/projectService";
+import PLoader from "../ui/PLoader";
 import NotificationBanner from "../ui/NotificationBanner";
 import ProjectsHeader from "./ProjectsHeader";
 import ProjectCard from "./ProjectCard";
@@ -281,7 +281,7 @@ export default function ProjectsScreen() {
       <View
         style={[styles.loadingScreen, { backgroundColor: colors.background }]}
       >
-        <ActivityIndicator size="large" color={colors.primary} />
+        <PLoader isLoading={true} fullScreen />
       </View>
     );
   }

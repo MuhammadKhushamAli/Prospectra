@@ -30,15 +30,13 @@ REACHER_CONCURRENCY = int(os.environ.get("REACHER_CONCURRENCY", "8"))
 REACHER_TIMEOUT = float(os.environ.get("REACHER_TIMEOUT_SECONDS", "45"))
 ACCEPT_RISKY = os.environ.get("REACHER_ACCEPT_RISKY", "false").lower() == "true"
 REACHER_ACCEPT_RISKY_DEFAULT = ACCEPT_RISKY
-REACHER_ACCEPT_UNKNOWN_IF_MX_VALID = (
-    os.environ.get("REACHER_ACCEPT_UNKNOWN_IF_MX_VALID", "true").lower() == "true"
-)
 
 SEARXNG_BASE_URL = os.environ.get("SEARXNG_BASE_URL", "http://localhost:8888").rstrip("/")
 SEARXNG_DEFAULT_LANGUAGE = os.environ.get("SEARXNG_DEFAULT_LANGUAGE", "en-US")
 
 COMPANY_AUTH_CONCURRENCY = int(os.environ.get("COMPANY_AUTH_CONCURRENCY", "5"))
-MIN_AUTH_SCORE = int(os.environ.get("COMPANY_AUTH_MIN_SCORE", "70"))
+MIN_AUTH_SCORE = int(os.environ.get("COMPANY_AUTH_MIN_SCORE", "60"))
+MIN_FALLBACK_AUTH_SCORE = int(os.environ.get("COMPANY_AUTH_FALLBACK_MIN_SCORE", "45"))
 MAX_ACCEPTED_PER_RUN = int(os.environ.get("MAX_ACCEPTED_PER_RUN", "10"))
 
 PARKED_DOMAIN_PATTERNS = [

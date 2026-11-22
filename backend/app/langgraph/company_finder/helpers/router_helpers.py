@@ -38,22 +38,29 @@ def route_after_verification(state: GraphState) -> str:
 
 
 def check_companies_logic(state: GraphState) -> str:
-    """Determine whether to retry search at page 0, regenerate search prompt, or terminate."""
+    """Determine whether to retry search at page 0, regenerate search prompt, or terminate after max attempts."""
     accepted = state.get("accepted_companies", [])
     if accepted:
         logger.info(f"[ROUTER] {len(accepted)} accepted prospect(s) -> 'store_to_db'")
         return "store_to_db"
 
+    attempts = state.get("search_attempts", 0)
+    max_attempts = state.get("max_search_attempts") or MAX_SEARCH_ATTEMPTS
+
+    # Hard termination cap: never run another search once max attempts (default 3) are reached
+    if attempts >= max_attempts:
+        logger.info(
+            f"[ROUTER] Max search attempts reached ({attempts}/{max_attempts}) -> terminating via 'store_to_db'"
+        )
+        return "store_to_db"
+
     if state.get("same_prompt_retry_active", False):
-        logger.info("[ROUTER] 0 accepted prospects -> retrying same prompt at page 0 ('company_search')")
+        logger.info(
+            f"[ROUTER] 0 accepted prospects -> retrying same prompt at page 0 (attempt {attempts}/{max_attempts}) -> 'company_search'"
+        )
         return "company_search"
 
-    attempts = state.get("search_attempts", 0)
-    if attempts < MAX_SEARCH_ATTEMPTS:
-        logger.info(
-            f"[ROUTER] 0 accepted prospects after page 0 retry -> regenerating prompt (attempt {attempts}/{MAX_SEARCH_ATTEMPTS})"
-        )
-        return "prompt_gen"
-
-    logger.info(f"[ROUTER] Max search attempts reached ({attempts}/{MAX_SEARCH_ATTEMPTS}) -> 'store_to_db'")
-    return "store_to_db"
+    logger.info(
+        f"[ROUTER] 0 accepted prospects -> regenerating prompt (attempt {attempts}/{max_attempts})"
+    )
+    return "prompt_gen"

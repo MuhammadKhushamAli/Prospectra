@@ -10,10 +10,13 @@ from pydantic import BaseModel
 from app.api.routes.helpers.jobs_helpers import (
     _ORG_WEBHOOK_CLIENTS,
     broadcast_job_webhook,
+    replay_recent_terminal_events,
 )
 from app.core.arq_config import get_job_status
+from app.core.logging_config import get_node_logger
 
 router = APIRouter()
+ws_logger = get_node_logger("arq_worker")
 
 
 class JobWebhookPayload(BaseModel):
@@ -22,6 +25,7 @@ class JobWebhookPayload(BaseModel):
     org_id: str
     status: str  # "started" | "done" | "failed" | "not_done"
     message: str
+    user_id: str | None = None
     company_id: str | None = None
     email_id: str | None = None
     reply_count: int | None = None
@@ -52,7 +56,11 @@ async def frontend_webhook_socket(websocket: WebSocket, org_id: str):
     """Real-time webhook stream for the frontend app."""
     await websocket.accept()
     _ORG_WEBHOOK_CLIENTS[org_id].add(websocket)
+    ws_logger.info(
+        f"[WS CONNECT] Frontend connected to /api/v1/ws/webhooks/{org_id} (active clients: {len(_ORG_WEBHOOK_CLIENTS[org_id])})"
+    )
     try:
+        await replay_recent_terminal_events(websocket, org_id)
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
@@ -61,6 +69,9 @@ async def frontend_webhook_socket(websocket: WebSocket, org_id: str):
         pass
     finally:
         _ORG_WEBHOOK_CLIENTS[org_id].discard(websocket)
+        ws_logger.info(
+            f"[WS DISCONNECT] Frontend disconnected from /api/v1/ws/webhooks/{org_id} (active clients: {len(_ORG_WEBHOOK_CLIENTS[org_id])})"
+        )
 
 
 @router.get("/jobs/{job_id}")

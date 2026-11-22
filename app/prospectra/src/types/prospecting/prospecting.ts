@@ -61,6 +61,7 @@ export interface JobWebhookEvent {
     | "email_reply_detected"
     | string;
   org_id: string;
+  user_id?: string | null;
   company_id?: string | null;
   email_id?: string | null;
   reply_count?: number | null;
@@ -69,7 +70,14 @@ export interface JobWebhookEvent {
   reply_snippet?: string | null;
   replied_at?: string | null;
   replies?: EmailReplyItem[] | null;
-  status: "started" | "done" | "failed" | "not_done";
+  status:
+    | "started"
+    | "done"
+    | "failed"
+    | "not_done"
+    | "cancelled"
+    | "timeout"
+    | "error";
   message: string;
   error?: string | null;
   timestamp?: number;

@@ -17,23 +17,23 @@ class CompanyAuth(BaseModel):
     )
     feedback: Optional[str] = Field(
         default=None,
-        description="Explanation required when the score is below 70.",
+        description="Concise explanation of the score (always provide when score is below 70).",
     )
     is_real_operating_business: bool = Field(
         ...,
-        description="True if the company is an actual operating business, not a directory, listicle, or job board.",
+        description="True if the company is an actual operating business, not a directory, listicle, news/blog publisher, association, or job board.",
     )
     is_service_provider: bool = Field(
         ...,
-        description="True if the company is an IT consultancy, dev shop, agency, or software vendor selling the same technical services.",
+        description="True ONLY if the company's primary business is a competing software development agency, web/app dev shop, IT consultancy, or staff augmentation firm selling bespoke engineering services. False for SaaS product companies and non-tech operating businesses.",
     )
     has_in_house_tech_team: Literal["yes", "no", "unknown"] = Field(
         ...,
-        description="Whether the company appears to have an in-house engineering team.",
+        description="Whether the company appears to have an in-house engineering team. Informational for ranking; does NOT disqualify an aligned operating company.",
     )
     matched_industry: Optional[str] = Field(
         default=None,
-        description="Specific target industry from the user context matching this company.",
+        description="REQUIRED when the company aligns with any target industry: the single closest exact industry string from the user context's target_industries list.",
     )
     need_signals: List[str] = Field(
         default_factory=list,
@@ -75,6 +75,26 @@ class CompanyAuth(BaseModel):
         elif not self.user_skills and self.needed_skills:
             self.user_skills = list(self.needed_skills)
 
-        if self.score < 70 and not self.feedback:
-            raise ValueError("feedback is required when score is below 70")
+        # Keep matched_industry and target_industries synchronized so valid industry matches are never dropped
+        clean_matched = (self.matched_industry or "").strip() or None
+        clean_targets = [
+            ind.strip()
+            for ind in (self.target_industries or [])
+            if isinstance(ind, str) and ind.strip()
+        ]
+        if not clean_matched and clean_targets:
+            clean_matched = clean_targets[0]
+        elif clean_matched and not clean_targets:
+            clean_targets = [clean_matched]
+        self.matched_industry = clean_matched
+        self.target_industries = clean_targets
+
+        # Gracefully ensure feedback is populated when score < 70 instead of crashing structured output parsing
+        if self.score < 70 and not (self.feedback or "").strip():
+            if not self.is_real_operating_business:
+                self.feedback = "Not a real operating business (directory, publisher, association, or non-company)."
+            elif self.is_service_provider:
+                self.feedback = "Direct competing software development agency or IT consultancy."
+            else:
+                self.feedback = f"Partial alignment with user skills and target industries (score {self.score})."
         return self

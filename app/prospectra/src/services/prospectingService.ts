@@ -13,6 +13,7 @@ import type {
 } from "../types/prospecting";
 
 export {
+  fetchJobStatus,
   initiateCompanyFinder,
 } from "./companyFinderService";
 export {

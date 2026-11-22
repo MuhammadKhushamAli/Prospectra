@@ -8,17 +8,68 @@ from app.models.company import Company
 from app.utils.helpers.state_helpers import extract_skill_names
 
 
-def passes_buyer_criteria(auth_info: Any, target_industries: List[str]) -> bool:
-    """Enforce strict buyer criteria: must NOT be a dev shop or have an in-house engineering team."""
-    if not auth_info.is_real_operating_business:
+def is_eligible_operating_company(auth_info: Any) -> bool:
+    """Return True if the candidate is a real operating business and NOT a competing dev agency."""
+    if not getattr(auth_info, "is_real_operating_business", False):
         return False
     if getattr(auth_info, "is_service_provider", False):
         return False
-    if getattr(auth_info, "has_in_house_tech_team", "unknown") == "yes":
+    return True
+
+
+def has_industry_alignment(auth_info: Any, target_industries: List[str]) -> bool:
+    """Return True if no target industries are required or the LLM matched at least one."""
+    if not target_industries:
+        return True
+    matched = (getattr(auth_info, "matched_industry", None) or "").strip()
+    if matched:
+        return True
+    auth_targets = [
+        ind.strip()
+        for ind in (getattr(auth_info, "target_industries", None) or [])
+        if isinstance(ind, str) and ind.strip()
+    ]
+    return bool(auth_targets)
+
+
+def passes_buyer_criteria(auth_info: Any, target_industries: List[str]) -> bool:
+    """Check buyer criteria: real operating business, not a competing dev agency, and aligned with target industries."""
+    if not is_eligible_operating_company(auth_info):
         return False
-    if target_industries and not getattr(auth_info, "matched_industry", None):
+    if not has_industry_alignment(auth_info, target_industries):
         return False
     return True
+
+
+def alignment_rank_key(
+    company: Company,
+    auth_info: Any,
+    target_industries: List[str],
+) -> tuple[int, int, int, int]:
+    """Ranking key favoring industry alignment, higher auth score, external-need fit, and verified emails."""
+    industry_aligned = 1 if has_industry_alignment(auth_info, target_industries) else 0
+    score = int(getattr(auth_info, "score", 0) or 0)
+    no_in_house_dev = 1 if getattr(auth_info, "has_in_house_tech_team", "unknown") != "yes" else 0
+    verified_emails = len([ce for ce in (company.emails or []) if getattr(ce, "is_verified", False)])
+    return (industry_aligned, score, no_in_house_dev, verified_emails)
+
+
+def describe_rejection_reason(
+    auth_info: Any,
+    target_industries: List[str],
+    min_score: int,
+) -> str:
+    """Build a human-readable rejection reason explaining why a candidate was excluded."""
+    if not getattr(auth_info, "is_real_operating_business", False):
+        return getattr(auth_info, "feedback", None) or "Not a real operating business"
+    if getattr(auth_info, "is_service_provider", False):
+        return getattr(auth_info, "feedback", None) or "Direct competing software agency / service provider"
+    if getattr(auth_info, "feedback", None):
+        return str(auth_info.feedback)
+    if target_industries and not has_industry_alignment(auth_info, target_industries):
+        return "Does not align with selected target industries"
+    score = getattr(auth_info, "score", 0)
+    return f"Alignment score {score} below minimum threshold ({min_score})"
 
 
 def apply_auth_signals_to_company(
@@ -62,8 +113,13 @@ def apply_auth_signals_to_company(
     company.raw_signals["user_skills"] = needed_skills
     company.raw_signals["services_offered"] = services_offered
     company.raw_signals["digital_features"] = digital_features
+    company.raw_signals["matched_industry"] = getattr(auth_info, "matched_industry", None)
     company.raw_signals["target_industries"] = auth_info.target_industries
     company.raw_signals["verified_email_count"] = verified_email_count
+
+    matched_industry = (getattr(auth_info, "matched_industry", None) or "").strip()
+    if matched_industry:
+        company.industry = matched_industry
 
     if auth_info.corrected_name:
         company.name = auth_info.corrected_name

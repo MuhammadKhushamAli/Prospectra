@@ -2,6 +2,7 @@
 
 from typing import Any, Dict
 
+from app.core.logging_config import get_node_logger
 from app.langgraph.email_writer.state.state import EmailGraphState
 from app.langgraph.email_writer.tools.helpers.store_email_helpers import (
     _is_missing_review_schema_error,
@@ -20,6 +21,9 @@ from app.utils.helpers.state_helpers import (
     resolve_org_id,
     resolve_user_id,
 )
+
+
+logger = get_node_logger("store_to_db")
 
 
 async def store_email_node(state: EmailGraphState) -> Dict[str, Any]:
@@ -79,6 +83,15 @@ async def store_email_node(state: EmailGraphState) -> Dict[str, Any]:
                 review_feedback=review_feedback,
             )
             if updated:
+                logger.section(
+                    "[STORE EMAIL] Updated Existing Email Draft",
+                    [
+                        f"Email ID     : {target_email_id}",
+                        f"Company ID   : {company_id}",
+                        f"Subject      : {generated_email.subject}",
+                        f"Review Score : {review_score}",
+                    ],
+                )
                 return {"stored_email_id": target_email_id}
 
         # Resolve primary contact ID for this company
@@ -103,10 +116,20 @@ async def store_email_node(state: EmailGraphState) -> Dict[str, Any]:
             review_feedback=review_feedback,
         )
         stored_id = await insert_email_record(supabase, EMAILS_TABLE, record)
+        logger.section(
+            "[STORE EMAIL] Inserted New Email Draft",
+            [
+                f"Email ID     : {stored_id}",
+                f"Company ID   : {company_id}",
+                f"Contact ID   : {primary_contact_id or 'None'}",
+                f"Subject      : {generated_email.subject}",
+                f"Review Score : {review_score}",
+            ],
+        )
         return {"stored_email_id": stored_id}
     except Exception as exc:
         error_msg = f"Failed to store email to Supabase: {str(exc)}"
-        print(f"Warning: {error_msg}")
+        logger.error(f"[STORE EMAIL] {error_msg}", exc=exc)
         return {"errors": state.get("errors", []) + [error_msg]}
 
 

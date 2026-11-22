@@ -26,11 +26,19 @@ def _enforce_query_rules(
     for q in prompt_resp.searxng.queries:
         text = re.sub(r"\s+", " ", q.query.strip())
 
-        if not re.search(r"(?i)\b-agency\b", text):
+        # Remove bloated extra negative operators that cause SearXNG upstream engines to return 0 results
+        text = re.sub(
+            r'(?i)\s+(?:-careers|-hiring|-vacancies|-employment|-clutch|-upwork|-"software development")',
+            "",
+            text,
+        )
+        text = re.sub(r"\s+", " ", text).strip()
+
+        if not re.search(r"(?i)(?:^|\s)-agency(?:\s|$)", text):
             text = f"{text} -agency"
-        if not re.search(r"(?i)\b-jobs\b", text):
-            text = f"{text} -jobs -careers -hiring -vacancies"
-        if not re.search(r"(?i)\b-directory\b", text):
+        if not re.search(r"(?i)(?:^|\s)-jobs(?:\s|$)", text):
+            text = f"{text} -jobs"
+        if not re.search(r"(?i)(?:^|\s)-directory(?:\s|$)", text):
             text = f"{text} -directory"
 
         if len(text) > 450:
@@ -56,7 +64,8 @@ def _enforce_query_rules(
         covered_industries = {(q.target_industry or "").strip().lower() for q in clean_queries}
         for ind in clean_target_industries:
             if ind.lower() not in covered_industries:
-                fallback_query_text = f'"{ind}" services business official site contact {DEFAULT_EXCLUSIONS}'
+                clean_ind_terms = re.sub(r"\s+", " ", re.sub(r"[&/]+", " ", ind)).strip()
+                fallback_query_text = f"{clean_ind_terms} company official website USA {DEFAULT_EXCLUSIONS}"
                 clean_queries.append(
                     SearxngQuery(
                         query=fallback_query_text,

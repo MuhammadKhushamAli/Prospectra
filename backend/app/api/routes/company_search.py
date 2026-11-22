@@ -19,7 +19,12 @@ from app.api.routes.helpers.jobs_helpers import (
     broadcast_job_webhook,
     build_started_webhook_payload,
 )
-from app.core.arq_config import enqueue_arq_job
+from app.core.arq_config import (
+    acquire_user_search_lock,
+    enqueue_arq_job,
+    release_user_search_lock,
+    set_user_search_lock_job_id,
+)
 from app.services.supabase import get_supabase_client
 from app.utils.constants.db_tables import COMPANIES_TABLE, ORGANIZATIONS_TABLE
 from app.utils.constants.prospecting_constants import (
@@ -49,13 +54,24 @@ class UpdateCompanyStatusRequest(BaseModel):
 
 @router.post("/search-company")
 async def search_company(body: SearchCompanyRequest):
-    """Authenticate member, enqueue autonomous company finder job to ARQ, and send 'started' webhook."""
+    """Authenticate member, enforce per-user active search lock, enqueue ARQ job, and send 'started' webhook."""
     user_id = await authorize_org_member(body.token, body.org_id)
 
     threshold = await _get_threshold(body.org_id)
     pending = await _count_pending(body.org_id, user_id)
     if pending > 0:
         return {"status": "threshold_met", "pending": pending, "threshold": threshold}
+
+    # Strictly per-user lock (never org-level): prevent concurrent searches for the same user
+    lock_acquired, active_job_id = await acquire_user_search_lock(user_id)
+    if not lock_acquired:
+        return {
+            "status": "already_running",
+            "message": "A company search is already in progress for your account.",
+            "job_id": active_job_id,
+            "pending": pending,
+            "threshold": threshold,
+        }
 
     job_id = await enqueue_arq_job(
         "search_companies_arq_task",
@@ -64,7 +80,10 @@ async def search_company(body: SearchCompanyRequest):
         threshold,
     )
     if job_id is None:
+        await release_user_search_lock(user_id)
         raise HTTPException(status_code=503, detail="Failed to enqueue company search job in Redis")
+
+    await set_user_search_lock_job_id(user_id, job_id)
 
     started_msg = "Company search started. Discovering target companies..."
     await broadcast_job_webhook(
@@ -72,6 +91,7 @@ async def search_company(body: SearchCompanyRequest):
             job_id=job_id,
             task_name="search_companies_arq_task",
             org_id=body.org_id,
+            user_id=user_id,
             message=started_msg,
         )
     )

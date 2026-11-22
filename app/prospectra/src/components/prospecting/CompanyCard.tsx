@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Globe,
   Lightbulb,
+  Users,
 } from "lucide-react-native";
 
 import { tokens } from "../../constants/theme";
@@ -194,18 +195,27 @@ export function CompanyCard({ company, onPress, colors }: CompanyCardProps) {
               <Text
                 style={[styles.cardMetaText, { color: colors.textSecondary }]}
                 numberOfLines={1}
+                ellipsizeMode="tail"
               >
                 {company.industry}
               </Text>
             </View>
           ) : null}
           {company.size ? (
-            <Text
-              style={[styles.cardMetaText, { color: colors.textSecondary }]}
-              numberOfLines={1}
-            >
-              • {company.size}
-            </Text>
+            <View style={styles.metaInlineItem}>
+              <Users
+                size={11}
+                color={colors.textSecondary}
+                strokeWidth={1.75}
+              />
+              <Text
+                style={[styles.cardMetaText, { color: colors.textSecondary }]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {company.size}
+              </Text>
+            </View>
           ) : null}
         </View>
 
@@ -284,26 +294,31 @@ const styles = StyleSheet.create({
   },
   cardHeaderInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   cardTitle: {
     fontFamily: "DMSansSemiBold",
     fontSize: tokens.fontSize.md,
     lineHeight: 22,
+    flexShrink: 1,
   },
   domainRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
+    minWidth: 0,
   },
   cardSubtext: {
     fontFamily: "DMSans",
     fontSize: tokens.fontSize.xs,
     lineHeight: 16,
+    flexShrink: 1,
   },
   cardRightGroup: {
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 0,
     gap: tokens.spacing.xs,
   },
   compactStatusChip: {
@@ -359,28 +374,39 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: tokens.spacing.sm,
     paddingTop: tokens.spacing.sm,
     borderTopWidth: 1,
   },
   metaPillGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    flexWrap: "wrap",
+    columnGap: 8,
+    rowGap: 4,
     flex: 1,
+    minWidth: 0,
+    overflow: "hidden",
   },
   metaInlineItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: "100%",
   },
   cardMetaText: {
     fontFamily: "DMSans",
     fontSize: tokens.fontSize.xs,
     lineHeight: 16,
+    flexShrink: 1,
+    minWidth: 0,
   },
   cardMetaRightGroup: {
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 0,
     gap: tokens.spacing.xs,
   },
   miniMatchBadge: {
@@ -388,6 +414,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: tokens.radius.full,
     borderWidth: 1,
+    flexShrink: 0,
   },
   miniMatchText: {
     fontFamily: "DMSansSemiBold",
@@ -402,6 +429,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: tokens.radius.sm,
     borderWidth: 1,
+    flexShrink: 0,
   },
   cardShowDetailText: {
     fontFamily: "DMSansMedium",

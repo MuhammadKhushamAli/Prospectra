@@ -3,19 +3,32 @@
 from typing import Any, Dict, List, Optional
 
 import httpx
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_random_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_random_exponential
 
+from app.core.logging_config import get_node_logger
 from app.services.helpers.searxng_helpers import build_searxng_search_params
 from app.utils.constants.prospecting_constants import (
     SEARXNG_BASE_URL,
     SEARXNG_DEFAULT_LANGUAGE,
 )
 
+logger = get_node_logger("searxng")
+
+_RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
+
+
+def _is_retryable_searxng_error(exc: BaseException) -> bool:
+    if isinstance(exc, (httpx.TransportError, httpx.TimeoutException)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response is not None:
+        return exc.response.status_code in _RETRYABLE_STATUS_CODES
+    return False
+
 
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_random_exponential(min=1, max=8),
-    retry=retry_if_exception_type((httpx.TransportError, httpx.TimeoutException)),
+    retry=retry_if_exception(_is_retryable_searxng_error),
     reraise=True,
 )
 async def search_searxng(
@@ -36,7 +49,7 @@ async def search_searxng(
     response = await client.get(
         f"{SEARXNG_BASE_URL}/search",
         params=params,
-        timeout=15.0,
+        timeout=20.0,
     )
 
     if response.status_code == 403:
@@ -46,7 +59,19 @@ async def search_searxng(
 
     response.raise_for_status()
     data = response.json()
-    return data.get("results", [])
+    results = data.get("results", []) or []
+    unresponsive = data.get("unresponsive_engines", []) or []
+
+    if not results:
+        engine_summary = (
+            ", ".join(f"{e[0]} ({e[1]})" for e in unresponsive if isinstance(e, (list, tuple)) and len(e) >= 2)
+            or "none reported"
+        )
+        logger.warning(
+            f"[SEARXNG] 0 results for page={page} query='{query[:120]}' | unresponsive_engines: {engine_summary}"
+        )
+
+    return results
 
 
 __all__ = [

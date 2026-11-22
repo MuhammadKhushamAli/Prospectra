@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,6 +16,7 @@ import { router } from "expo-router";
 import { useAdmin } from "@/hooks/useAdmin";
 import { useTheme } from "@/hooks/useTheme";
 import type { OrgMember } from "@/types/admin";
+import PLoader from "../ui/PLoader";
 
 import { AdminHeader } from "./AdminHeader";
 import { ApprovalsSection } from "./ApprovalsSection";
@@ -83,12 +83,7 @@ export const AdminScreen: React.FC = () => {
   if (loading && !actor) {
     return (
       <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
-        <View style={styles.centerLoading}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={[styles.loadingLabel, { color: colors.textSecondary }]}>
-            Loading team management...
-          </Text>
-        </View>
+        <PLoader isLoading={true} fullScreen />
       </SafeAreaView>
     );
   }

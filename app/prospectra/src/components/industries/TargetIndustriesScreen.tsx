@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -20,6 +19,7 @@ import NotificationBanner from "../ui/NotificationBanner";
 import TargetIndustriesHeader from "./TargetIndustriesHeader";
 import TargetIndustriesForm from "./TargetIndustriesForm";
 import TargetIndustriesFooterLink from "./TargetIndustriesFooterLink";
+import PLoader from "../ui/PLoader";
 import type { NotificationVariant } from "../../types/ui";
 import {
   notificationVariant,
@@ -145,7 +145,7 @@ export default function TargetIndustriesScreen() {
       <View
         style={[styles.loadingScreen, { backgroundColor: colors.background }]}
       >
-        <ActivityIndicator size="large" color={colors.primary} />
+        <PLoader isLoading={true} fullScreen />
       </View>
     );
   }

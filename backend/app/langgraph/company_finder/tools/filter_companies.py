@@ -1,13 +1,16 @@
-"""LangGraph node for filtering companies based on authentication scores and buyer rules."""
+"""LangGraph node for filtering companies based on authentication scores and buyer alignment."""
 
 from typing import Any, Dict, List
 
 from app.core.logging_config import get_node_logger
 from app.langgraph.company_finder.state.state import GraphState
 from app.langgraph.company_finder.tools.helpers.filter_companies_helpers import (
+    alignment_rank_key,
     apply_auth_signals_to_company,
     build_iteration_search_feedback,
     build_reformation_search_feedback,
+    describe_rejection_reason,
+    is_eligible_operating_company,
     passes_buyer_criteria,
 )
 from app.langgraph.company_finder.tools.store_search_progress import (
@@ -17,7 +20,9 @@ from app.langgraph.company_finder.tools.store_search_progress import (
 from app.models.company import Company
 from app.utils.constants.prospecting_constants import (
     MAX_ACCEPTED_PER_RUN,
+    MAX_SEARCH_ATTEMPTS,
     MIN_AUTH_SCORE,
+    MIN_FALLBACK_AUTH_SCORE,
     MIN_SEARCH_ACCEPT_RATE,
 )
 
@@ -25,7 +30,7 @@ logger = get_node_logger("filter_companies")
 
 
 async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
-    """Filter authenticated companies into accepted prospects and build feedback for regeneration."""
+    """Filter authenticated companies, always selecting the best-aligned real operating prospects."""
     verified_companies = state.get("verified_companies", [])
     company_auth_scores = state.get("company_auth_scores", {})
     user_context = state.get("user_context")
@@ -36,9 +41,15 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
     )
     pipeline_stats = state.get("pipeline_stats", {})
 
-    accepted_companies: List[Company] = []
+    primary_candidates: List[Company] = []
+    fallback_candidates: List[Company] = []
     rejected_companies: List[Company] = []
     rejection_feedbacks: List[str] = []
+
+    no_email_rejected = 0
+    non_business_rejected = 0
+    agency_rejected = 0
+    low_score_rejected = 0
 
     for company in verified_companies:
         if not company.domain:
@@ -46,6 +57,7 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
 
         verified_emails = [ce for ce in (company.emails or []) if ce.is_verified]
         if not verified_emails:
+            no_email_rejected += 1
             rejected_companies.append(company)
             rejection_feedbacks.append(
                 f"{company.name} ({company.domain}): No Reacher-verified reachable email"
@@ -57,28 +69,67 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
             continue
 
         apply_auth_signals_to_company(company, auth_info, len(verified_emails))
-        qualifies_as_buyer = passes_buyer_criteria(auth_info, target_industries)
 
-        if qualifies_as_buyer and auth_info.score >= MIN_AUTH_SCORE:
-            accepted_companies.append(company)
-        else:
+        if not is_eligible_operating_company(auth_info):
+            if not getattr(auth_info, "is_real_operating_business", False):
+                non_business_rejected += 1
+            else:
+                agency_rejected += 1
             rejected_companies.append(company)
-            reason = auth_info.feedback or "Failed buyer qualification (service provider or has dev workforce)"
+            reason = describe_rejection_reason(auth_info, target_industries, MIN_AUTH_SCORE)
+            rejection_feedbacks.append(f"{company.name} ({company.domain}): {reason}")
+            continue
+
+        if passes_buyer_criteria(auth_info, target_industries) and auth_info.score >= MIN_AUTH_SCORE:
+            primary_candidates.append(company)
+        elif auth_info.score >= MIN_FALLBACK_AUTH_SCORE:
+            fallback_candidates.append(company)
+        else:
+            low_score_rejected += 1
+            rejected_companies.append(company)
+            reason = describe_rejection_reason(auth_info, target_industries, MIN_FALLBACK_AUTH_SCORE)
             rejection_feedbacks.append(f"{company.name} ({company.domain}): {reason}")
 
-    accepted_companies.sort(
-        key=lambda c: (
-            company_auth_scores.get(c.domain).score if c.domain in company_auth_scores else 0,
-            len(c.emails),
-        ),
-        reverse=True,
-    )
-    accepted_companies = accepted_companies[:MAX_ACCEPTED_PER_RUN]
+    def _rank(comp: Company) -> tuple[int, int, int, int]:
+        auth_obj = company_auth_scores.get(comp.domain)
+        return alignment_rank_key(comp, auth_obj, target_industries)
 
-    logger.info(
-        f"[FILTER COMPANIES] Filtered {len(verified_companies)} companies: "
-        f"{len(accepted_companies)} accepted, {len(rejected_companies)} rejected."
-    )
+    primary_candidates.sort(key=_rank, reverse=True)
+    fallback_candidates.sort(key=_rank, reverse=True)
+
+    selection_mode = "none"
+    accepted_companies: List[Company] = []
+
+    if primary_candidates:
+        selection_mode = "primary"
+        accepted_companies = primary_candidates[:MAX_ACCEPTED_PER_RUN]
+        for unused in fallback_candidates:
+            low_score_rejected += 1
+            rejected_companies.append(unused)
+            auth_obj = company_auth_scores.get(unused.domain)
+            reason = describe_rejection_reason(auth_obj, target_industries, MIN_AUTH_SCORE)
+            rejection_feedbacks.append(f"{unused.name} ({unused.domain}): {reason}")
+    elif fallback_candidates:
+        # When 0 companies pass the strict primary bar, select the best-aligned real operating companies
+        # (never agencies or non-businesses, and strictly >= MIN_FALLBACK_AUTH_SCORE).
+        selection_mode = "best_aligned_fallback"
+        accepted_companies = fallback_candidates[:MAX_ACCEPTED_PER_RUN]
+        for extra in fallback_candidates[MAX_ACCEPTED_PER_RUN:]:
+            rejected_companies.append(extra)
+
+    filter_lines = [
+        f"Evaluated         : {len(verified_companies)} verified company(ies)",
+        f"Selection Mode    : {selection_mode} (primary threshold={MIN_AUTH_SCORE}, fallback floor={MIN_FALLBACK_AUTH_SCORE})",
+        f"Accepted          : {len(accepted_companies)} | Rejected: {len(rejected_companies)}",
+        f"Rejection Causes  : non-business={non_business_rejected}, competing-agency={agency_rejected}, low-score/unaligned={low_score_rejected}, no-email={no_email_rejected}",
+    ]
+    if accepted_companies:
+        accepted_preview = ", ".join(
+            f"{c.name} ({c.domain}, score={c.auth_score}, industry={c.industry or 'n/a'})"
+            for c in accepted_companies
+        )
+        filter_lines.append(f"Accepted Prospects: {accepted_preview}")
+    logger.section("[FILTER COMPANIES] Selection Summary", filter_lines)
 
     search_feedback = build_iteration_search_feedback(pipeline_stats, rejection_feedbacks)
 
@@ -90,14 +141,16 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
 
     same_prompt_retries = state.get("same_prompt_retries", 0)
     same_prompt_retry_active = False
+    current_attempts = state.get("search_attempts", 0)
+    max_attempts = state.get("max_search_attempts") or MAX_SEARCH_ATTEMPTS
 
-    if has_low_rate:
+    if has_low_rate and current_attempts < max_attempts:
         if same_prompt_retries == 0:
             same_prompt_retry_active = True
             same_prompt_retries = 1
             logger.info(
                 f"[FILTER COMPANIES] Success rate {success_rate:.1%} < {MIN_SEARCH_ACCEPT_RATE:.0%}: "
-                f"resetting search page to 0 for retry with same prompt."
+                f"resetting search page to 0 for retry with same prompt (next attempt {current_attempts + 1}/{max_attempts})."
             )
             await force_reset_search_page_to_zero(state)
             search_feedback = state.get("search_feedback", "")
@@ -119,6 +172,7 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
         "accepted_companies": accepted_companies,
         "rejected_companies": rejected_companies,
         "search_feedback": search_feedback,
+        "search_attempts": current_attempts,
         "same_prompt_retries": same_prompt_retries,
         "same_prompt_retry_active": same_prompt_retry_active,
     }
@@ -126,6 +180,7 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
 
 __all__ = [
     "MIN_AUTH_SCORE",
+    "MIN_FALLBACK_AUTH_SCORE",
     "MAX_ACCEPTED_PER_RUN",
     "passes_buyer_criteria",
     "filter_companies_node",

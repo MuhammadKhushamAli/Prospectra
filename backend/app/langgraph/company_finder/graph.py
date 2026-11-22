@@ -92,8 +92,10 @@ async def run_prospect_workflow(
     user_id: str,
     org_id: str,
     target_industries: Optional[List[str]] = None,
+    max_attempts: int = MAX_SEARCH_ATTEMPTS,
 ) -> Dict[str, Any]:
-    """Execute the full Prospectra pipeline async."""
+    """Execute the full Prospectra pipeline async with a hard cap on search attempts."""
+    effective_max = max(1, int(max_attempts or MAX_SEARCH_ATTEMPTS))
     initial_state = {
         "user_context": UserContext(
             user_id=user_id,
@@ -104,6 +106,7 @@ async def run_prospect_workflow(
         ),
         "seen_domains": [],
         "search_attempts": 0,
+        "max_search_attempts": effective_max,
         "same_prompt_retries": 0,
         "same_prompt_retry_active": False,
         "errors": [],

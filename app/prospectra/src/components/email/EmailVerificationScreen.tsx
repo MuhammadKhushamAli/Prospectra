@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -23,6 +22,7 @@ import {
   type EmailProviderPresetOption,
 } from "../../constants/domain";
 import { checkUserOnboardingStatus } from "../../services/onboardingService";
+import PLoader from "../ui/PLoader";
 import {
   getEmailProvidersFromBackend,
   resolveUserOrgId,
@@ -330,7 +330,7 @@ export default function EmailVerificationScreen() {
       <View
         style={[styles.loadingScreen, { backgroundColor: colors.background }]}
       >
-        <ActivityIndicator size="large" color={colors.primary} />
+        <PLoader isLoading={true} fullScreen />
       </View>
     );
   }

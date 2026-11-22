@@ -24,6 +24,7 @@ import { validateLogin, validateSignup } from "../../validation/authValidation";
 import { getErrorMessage } from "../../utils/getErrorMessage";
 import { checkUserOnboardingStatus } from "../../services/onboardingService";
 import NotificationBanner from "../ui/NotificationBanner";
+import PLoader from "../ui/PLoader";
 import AuthFooterLink from "./AuthFooterLink";
 import AuthHeader from "./AuthHeader";
 import AuthModeSwitch from "./AuthModeSwitch";
@@ -38,13 +39,16 @@ import {
 export default function AuthScreen() {
   const colors = useTheme();
   const { login, isLoading: isLoggingIn } = useLogin();
-  const { signup } = useSignup();
+  const { signup, isLoading: isSigningUp } = useSignup();
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [mode, setMode] = useState<AuthMode>(authMode.login);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [notification, setNotification] = useState<{
     variant: NotificationVariant;
     message: string;
   } | null>(null);
+
+  const isAuthLoading = isLoggingIn || isSigningUp || isSubmitting;
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReducedMotion);
@@ -70,6 +74,7 @@ export default function AuthScreen() {
   const changeMode = (next: AuthMode) => {
     setMode(next);
     setNotification(null);
+    setIsSubmitting(false);
   };
 
   const handleLogin = async (credentials: LoginCredentials) => {
@@ -81,15 +86,13 @@ export default function AuthScreen() {
       });
       return;
     }
+    setIsSubmitting(true);
     try {
       await login(credentials);
-      setNotification({
-        variant: notificationVariant.success,
-        message: authCopy.login.success,
-      });
       const status = await checkUserOnboardingStatus();
       router.replace(status.targetRoute as any);
     } catch (error) {
+      setIsSubmitting(false);
       setNotification({
         variant: notificationVariant.error,
         message: getErrorMessage(error),
@@ -109,14 +112,12 @@ export default function AuthScreen() {
       });
       return;
     }
+    setIsSubmitting(true);
     try {
       await signup(credentials);
-      setNotification({
-        variant: notificationVariant.success,
-        message: authCopy.signup.success,
-      });
       router.replace("/organization-registration" as any);
     } catch (error) {
+      setIsSubmitting(false);
       setNotification({
         variant: notificationVariant.error,
         message: getErrorMessage(error),
@@ -126,6 +127,7 @@ export default function AuthScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      {isAuthLoading ? <PLoader isLoading={isAuthLoading} fullScreen /> : null}
       {notification ? (
         <NotificationBanner
           variant={notification.variant}
@@ -160,9 +162,9 @@ export default function AuthScreen() {
             />
             <View>
               {mode === authMode.login ? (
-                <LoginForm onSubmit={handleLogin} isLoading={isLoggingIn} />
+                <LoginForm onSubmit={handleLogin} isLoading={isAuthLoading} />
               ) : (
-                <SignupForm onSubmit={handleSignup} />
+                <SignupForm onSubmit={handleSignup} isLoading={isAuthLoading} />
               )}
             </View>
           </View>

@@ -14,6 +14,8 @@ from app.core.arq_config import (
     ARQ_MAX_JOBS,
     ARQ_QUEUE_NAME,
     get_redis_settings,
+    release_user_search_lock,
+    set_user_search_lock_job_id,
     update_job_status,
 )
 from app.core.logging_config import get_node_logger, setup_colored_logging
@@ -26,6 +28,7 @@ from app.worker.helpers.worker_task_helpers import (
     mark_job_done_and_notify,
     mark_job_failed_and_notify,
     precheck_company_and_email_for_writer,
+    shielded_notify_job_failure,
 )
 
 setup_colored_logging()
@@ -46,10 +49,14 @@ async def search_companies_arq_task(
     """ARQ job: Run `_search_until_threshold`, update Redis job status, and fire webhook."""
     from app.api.routes.company_search import _search_until_threshold
 
-    job_id = str(ctx.get("job_id") or f"search-company-{org_id}")
+    job_id = str(ctx.get("job_id") or f"search-company-{user_id}")
     redis_conn = ctx.get("redis")
-    logger.info(f"[ARQ WORKER] Picked up job '{job_id}' -> search_companies_arq_task (org_id={org_id}, threshold={threshold})")
+    logger.info(
+        f"[ARQ WORKER] Picked up job '{job_id}' -> search_companies_arq_task "
+        f"(user_id={user_id}, org_id={org_id}, threshold={threshold})"
+    )
 
+    await set_user_search_lock_job_id(user_id, job_id, redis_conn=redis_conn)
     await update_job_status(
         job_id=job_id,
         task_name="search_companies_arq_task",
@@ -59,12 +66,14 @@ async def search_companies_arq_task(
 
     try:
         succeeded = await _search_until_threshold(user_id, org_id, threshold)
+        await release_user_search_lock(user_id, job_id=job_id, redis_conn=redis_conn)
         if succeeded is False:
             return await mark_job_failed_and_notify(
                 job_id=job_id,
                 task_name="search_companies_arq_task",
                 org_id=org_id,
-                message="Company search failed to find new prospects. You can retry fetching.",
+                user_id=user_id,
+                message="Company search failed to find new prospects. Please try again.",
                 error="No new companies discovered",
                 redis_conn=redis_conn,
             )
@@ -73,29 +82,38 @@ async def search_companies_arq_task(
             job_id=job_id,
             task_name="search_companies_arq_task",
             org_id=org_id,
+            user_id=user_id,
             message="Company search completed! Discovered companies are ready for review.",
             redis_conn=redis_conn,
         )
     except asyncio.CancelledError as exc:
         logger.error(f"[ARQ WORKER] Job {job_id} cancelled or timed out: {exc}", exc=exc)
-        await mark_job_failed_and_notify(
+        await shielded_notify_job_failure(
             job_id=job_id,
             task_name="search_companies_arq_task",
             org_id=org_id,
-            message="Company search timed out. Please retry fetching companies.",
+            user_id=user_id,
+            message="Company search timed out or was cancelled. Please try again.",
             error="TimeoutError",
             redis_conn=redis_conn,
+            cleanup_coro_factory=lambda: release_user_search_lock(
+                user_id, job_id=job_id, redis_conn=redis_conn
+            ),
         )
         raise exc
     except Exception as exc:
         logger.error(f"[ARQ WORKER] Job {job_id} failed: {exc}", exc=exc)
-        return await mark_job_failed_and_notify(
+        return await shielded_notify_job_failure(
             job_id=job_id,
             task_name="search_companies_arq_task",
             org_id=org_id,
-            message="Company search failed. Please retry fetching companies.",
+            user_id=user_id,
+            message="Company search failed. Please try again.",
             error=str(exc),
             redis_conn=redis_conn,
+            cleanup_coro_factory=lambda: release_user_search_lock(
+                user_id, job_id=job_id, redis_conn=redis_conn
+            ),
         )
 
 
@@ -127,6 +145,7 @@ async def write_email_arq_task(
         target_company_id=target_company_id,
         job_id=job_id,
         redis_conn=redis_conn,
+        org_id=org_id,
     )
     if precheck_status is not None:
         return precheck_status
@@ -175,27 +194,29 @@ async def write_email_arq_task(
             redis_conn=redis_conn,
         )
     except asyncio.CancelledError as exc:
-        await revert_company_status_to_pending(target_company_id, org_id)
-        await mark_job_failed_and_notify(
+        logger.error(f"[ARQ WORKER] Write email job {job_id} timed out or cancelled: {exc}")
+        await shielded_notify_job_failure(
             job_id=job_id,
             task_name="write_email_arq_task",
             org_id=org_id,
             company_id=target_company_id,
-            message="Outreach email generation timed out.",
+            message="Outreach email generation timed out or was cancelled. Please try again.",
             error="TimeoutError",
             redis_conn=redis_conn,
+            cleanup_coro_factory=lambda: revert_company_status_to_pending(target_company_id, org_id),
         )
         raise exc
     except Exception as exc:
-        await revert_company_status_to_pending(target_company_id, org_id)
-        return await mark_job_failed_and_notify(
+        logger.error(f"[ARQ WORKER] Write email job {job_id} failed: {exc}")
+        return await shielded_notify_job_failure(
             job_id=job_id,
             task_name="write_email_arq_task",
             org_id=org_id,
             company_id=target_company_id,
-            message="Outreach email generation failed.",
+            message="Outreach email generation failed. Please try again.",
             error=str(exc),
             redis_conn=redis_conn,
+            cleanup_coro_factory=lambda: revert_company_status_to_pending(target_company_id, org_id),
         )
 
 
@@ -245,22 +266,21 @@ async def send_email_arq_task(
         )
     except asyncio.CancelledError as exc:
         logger.error(f"[ARQ WORKER] Send email job {job_id} timed out or cancelled: {exc}")
-        await revert_email_to_draft_safe(email_id)
-        await mark_job_failed_and_notify(
+        await shielded_notify_job_failure(
             job_id=job_id,
             task_name="send_email_arq_task",
             org_id=org_id,
             company_id=company_id,
             email_id=email_id,
-            message="Outreach email dispatch timed out.",
+            message="Outreach email dispatch timed out or was cancelled. Please try again.",
             error="TimeoutError",
             redis_conn=redis_conn,
+            cleanup_coro_factory=lambda: revert_email_to_draft_safe(email_id),
         )
         raise exc
     except Exception as exc:
         logger.error(f"[ARQ WORKER] Send email job {job_id} failed: {exc}")
-        await revert_email_to_draft_safe(email_id)
-        return await mark_job_failed_and_notify(
+        return await shielded_notify_job_failure(
             job_id=job_id,
             task_name="send_email_arq_task",
             org_id=org_id,
@@ -269,6 +289,7 @@ async def send_email_arq_task(
             message=f"Failed to send outreach email: {exc}",
             error=str(exc),
             redis_conn=redis_conn,
+            cleanup_coro_factory=lambda: revert_email_to_draft_safe(email_id),
         )
 
 
@@ -303,9 +324,20 @@ async def check_email_replies_arq_task(
             message=f"IMAP reply check complete. {len(detected)} new reply(s) detected.",
             redis_conn=redis_conn,
         )
+    except asyncio.CancelledError as exc:
+        logger.error(f"[ARQ WORKER] Reply check job {job_id} timed out or cancelled: {exc}")
+        await shielded_notify_job_failure(
+            job_id=job_id,
+            task_name="check_email_replies_arq_task",
+            org_id=org_id,
+            message="Email reply check timed out or was cancelled.",
+            error="TimeoutError",
+            redis_conn=redis_conn,
+        )
+        raise exc
     except Exception as exc:
         logger.error(f"[ARQ WORKER] Reply check failed for org {org_id}: {exc}")
-        return await mark_job_failed_and_notify(
+        return await shielded_notify_job_failure(
             job_id=job_id,
             task_name="check_email_replies_arq_task",
             org_id=org_id,

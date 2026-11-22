@@ -1,9 +1,10 @@
 import { useEffect } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 
 import { useTheme } from "../hooks/useTheme";
 import { checkUserOnboardingStatus } from "../services/onboardingService";
+import PLoader from "../components/ui/PLoader";
 
 export default function IndexRoute() {
   const colors = useTheme();
@@ -33,7 +34,7 @@ export default function IndexRoute() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <ActivityIndicator size="large" color={colors.primary} />
+      <PLoader isLoading={true} fullScreen />
     </View>
   );
 }
