@@ -21,6 +21,7 @@ export const DB_KEYS = {
   EMAIL: "email",
   GITHUB_URL: "github_url",
   LINKEDIN_URL: "linkedin_url",
+  SELECTED_COUNTRY: "selected_country",
 
   // Domain Verification
   DOMAIN: "domain",
@@ -46,6 +47,7 @@ export const DB_KEYS = {
   SOURCE: "source",
   STATUS: "status",
   CURRENT_PAGE: "current_page",
+  LAST_PAGE_FETCHED: "last_page_fetched",
   TOTAL_PAGES: "total_pages",
   COMPANIES_FETCHED: "companies_fetched",
   LAST_FETCHED_AT: "last_fetched_at",

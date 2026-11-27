@@ -1,5 +1,5 @@
-import { Image, StyleSheet, Text, View } from "react-native";
-import { Target } from "lucide-react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { ArrowLeft, Target } from "lucide-react-native";
 
 import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
@@ -9,6 +9,8 @@ import type { TargetIndustriesHeaderProps } from "../../types/industries";
 
 export default function TargetIndustriesHeader({
   userName,
+  isEditMode = false,
+  onBack,
 }: TargetIndustriesHeaderProps) {
   const colors = useTheme();
   const displayName = formatDisplayName(userName);
@@ -17,41 +19,62 @@ export default function TargetIndustriesHeader({
     <View style={styles.container}>
       <View style={styles.brandRow}>
         <View style={styles.brand}>
+          {isEditMode && onBack ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to Home"
+              onPress={onBack}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.backBtn,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <ArrowLeft size={16} color={colors.text} strokeWidth={1.8} />
+            </Pressable>
+          ) : (
+            <View
+              style={[
+                styles.logoWrap,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Image
+                source={colors.icon}
+                style={styles.logo}
+                resizeMode="contain"
+              />
+            </View>
+          )}
+          <Text style={[styles.brandName, { color: colors.text }]}>
+            {isEditMode ? "Edit Target Industries" : appName}
+          </Text>
+        </View>
+        {!isEditMode ? (
           <View
             style={[
-              styles.logoWrap,
+              styles.stepBadge,
               {
-                backgroundColor: colors.surface,
+                backgroundColor: colors.surfaceElevated,
                 borderColor: colors.border,
               },
             ]}
           >
-            <Image
-              source={colors.icon}
-              style={styles.logo}
-              resizeMode="contain"
-            />
+            <Target size={12} color={colors.textSecondary} strokeWidth={1.75} />
+            <Text
+              style={[styles.stepBadgeText, { color: colors.textSecondary }]}
+            >
+              Step 3 of 3
+            </Text>
           </View>
-          <Text style={[styles.brandName, { color: colors.text }]}>
-            {appName}
-          </Text>
-        </View>
-        <View
-          style={[
-            styles.stepBadge,
-            {
-              backgroundColor: colors.surfaceElevated,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <Target size={12} color={colors.textSecondary} strokeWidth={1.75} />
-          <Text
-            style={[styles.stepBadgeText, { color: colors.textSecondary }]}
-          >
-            Step 3 of 3
-          </Text>
-        </View>
+        ) : null}
       </View>
 
       <View style={styles.titleBlock}>
@@ -84,6 +107,14 @@ const styles = StyleSheet.create({
   logoWrap: {
     width: 32,
     height: 32,
+    borderRadius: tokens.radius.sm,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  backBtn: {
+    width: 34,
+    height: 34,
     borderRadius: tokens.radius.sm,
     borderWidth: 1,
     alignItems: "center",

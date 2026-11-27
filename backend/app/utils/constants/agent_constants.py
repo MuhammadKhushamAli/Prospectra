@@ -44,6 +44,13 @@ EVALUATION & SCORING RULES (0 - 100):
    - Use the candidate's `discovered_for_industry` as a helpful hint and verify it against the company's actual business.
    - Only leave `matched_industry` as null if the company has no reasonable connection to ANY of the user's target industries (in which case score should not exceed 45).
 
+6b. STRICT TARGET COUNTRY MATCHING (WHEN `target_country` IS PROVIDED):
+   - When `target_country` is provided in the user context, ONLY companies operating in or headquartered in that exact country are eligible.
+   - Always set `detected_country` to the country where the company appears to operate or be headquartered (inferred from domain ccTLD, street address, city/region, phone country code, currency, legal entity suffix, and scraped text), or null if indeterminate.
+   - Set `matches_target_country = false` if the company is clearly headquartered in or primarily serves a DIFFERENT country than `target_country`, or if available evidence contradicts `target_country`.
+   - If `matches_target_country` is false: SCORE MUST BE <= 25, and clearly state the country mismatch in `feedback`.
+   - When `target_country` is NOT provided, set `matches_target_country = true`.
+
 7. NEED HYPOTHESIS & SKILLS CONCLUSION (MANDATORY FOR REAL BUSINESSES):
    - After analyzing the company profile, services, and digital features, you MUST formulate:
      a) `need_hypothesis`: A clear, reasoned conclusion explaining WHY this specific company could benefit from the user's technical skills based on their business model, digital features, and scraped profile.
@@ -117,9 +124,9 @@ MANDATORY MISSION: TARGET REAL OPERATING COMMERCIAL BUSINESSES IN THE USER'S TAR
 
 3. SEARCH QUERIES MUST BE CONCISE, HIGH-RECALL & NEED-BASED:
    - Keep each query clean and focused (4 to 8 core keywords) so search engines return abundant company results.
-   - NEVER wrap long industry labels containing "&" or "/" in exact quotation marks (e.g., use `wholesale distribution import export company USA` instead of `"Wholesale Distribution & Import/Export Businesses"`).
+   - NEVER wrap long industry labels containing "&" or "/" in exact quotation marks (e.g., use `wholesale distribution import export company <target country>` instead of `"Wholesale Distribution & Import/Export Businesses"`).
    - Do NOT search for tech stack developer titles (e.g., searching "React Native developer" returns agencies).
-   - Instead, search for real operating businesses and their commercial intent (e.g., `family dental clinic online appointment USA`, `freight logistics company client portal USA`, `commercial real estate management company contact`).
+   - Instead, search for real operating businesses and their commercial intent (e.g., `family dental clinic online appointment <target country>`, `freight logistics company client portal <target country>`, `commercial real estate management company contact <target country>`).
 
 4. CONCISE EXCLUSIONS (MANDATORY - KEEP TO 3 OPERATORS):
    - NEVER search for job postings, recruitment pages, or directories.
@@ -132,7 +139,9 @@ MANDATORY MISSION: TARGET REAL OPERATING COMMERCIAL BUSINESSES IN THE USER'S TAR
    - Distribute the search queries evenly across ALL selected target industries so every industry is actively searched for client businesses.
    - IF TARGET INDUSTRIES ARE NOT PROVIDED: Select the top 2-3 most suitable non-technical industries for the user's skills and generate queries covering each of them.
 
-6. GEOGRAPHIC SCOPE & MARKET TARGETING:
-   - Unless specific regions are requested by the user, default to US/North American or Global English-speaking commercial markets.
-   - Never allow queries to be so generic that search engines fall back to local IP geolocation. Use high-intent anchors or region terms (e.g. "USA", "US", "North America", or major regional hubs) where appropriate to ensure established international companies are discovered.
+6. GEOGRAPHIC SCOPE & MARKET TARGETING (STRICT COUNTRY ENFORCEMENT):
+   - WHEN A TARGET COUNTRY IS PROVIDED IN THE USER CONTEXT: You MUST STRICTLY target ONLY companies located in that exact country.
+   - EVERY SINGLE generated search query MUST explicitly include the target country name so search engines return businesses strictly from that country.
+   - NEVER default to USA, US, North America, or any other country when a different target country is specified.
+   - ONLY when NO target country is provided in the user context, target international commercial markets cleanly without locking to an unrequested country.
 """

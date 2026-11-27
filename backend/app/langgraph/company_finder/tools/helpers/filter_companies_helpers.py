@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from app.models.company import Company
 from app.utils.helpers.state_helpers import extract_skill_names
 
 
-def is_eligible_operating_company(auth_info: Any) -> bool:
-    """Return True if the candidate is a real operating business and NOT a competing dev agency."""
+def matches_selected_country(auth_info: Any, target_country: Optional[str] = None) -> bool:
+    """Return True if no target country is set or the authenticated company matches the target country."""
+    clean_country = (target_country or "").strip()
+    if not clean_country:
+        return True
+    return bool(getattr(auth_info, "matches_target_country", True))
+
+
+def is_eligible_operating_company(
+    auth_info: Any,
+    target_country: Optional[str] = None,
+) -> bool:
+    """Return True if the candidate is a real operating business, NOT a competing dev agency, and matches target_country."""
     if not getattr(auth_info, "is_real_operating_business", False):
         return False
     if getattr(auth_info, "is_service_provider", False):
+        return False
+    if not matches_selected_country(auth_info, target_country):
         return False
     return True
 
@@ -32,9 +45,13 @@ def has_industry_alignment(auth_info: Any, target_industries: List[str]) -> bool
     return bool(auth_targets)
 
 
-def passes_buyer_criteria(auth_info: Any, target_industries: List[str]) -> bool:
-    """Check buyer criteria: real operating business, not a competing dev agency, and aligned with target industries."""
-    if not is_eligible_operating_company(auth_info):
+def passes_buyer_criteria(
+    auth_info: Any,
+    target_industries: List[str],
+    target_country: Optional[str] = None,
+) -> bool:
+    """Check buyer criteria: real operating business, not a competing dev agency, matches target country, and aligned with target industries."""
+    if not is_eligible_operating_company(auth_info, target_country=target_country):
         return False
     if not has_industry_alignment(auth_info, target_industries):
         return False
@@ -58,12 +75,21 @@ def describe_rejection_reason(
     auth_info: Any,
     target_industries: List[str],
     min_score: int,
+    target_country: Optional[str] = None,
 ) -> str:
     """Build a human-readable rejection reason explaining why a candidate was excluded."""
     if not getattr(auth_info, "is_real_operating_business", False):
         return getattr(auth_info, "feedback", None) or "Not a real operating business"
     if getattr(auth_info, "is_service_provider", False):
         return getattr(auth_info, "feedback", None) or "Direct competing software agency / service provider"
+    if not matches_selected_country(auth_info, target_country):
+        detected = (getattr(auth_info, "detected_country", None) or "").strip()
+        default_msg = (
+            f"Company is in {detected}, does not match target country ({target_country})"
+            if detected
+            else f"Company does not match target country ({target_country})"
+        )
+        return getattr(auth_info, "feedback", None) or default_msg
     if getattr(auth_info, "feedback", None):
         return str(auth_info.feedback)
     if target_industries and not has_industry_alignment(auth_info, target_industries):
@@ -115,6 +141,8 @@ def apply_auth_signals_to_company(
     company.raw_signals["digital_features"] = digital_features
     company.raw_signals["matched_industry"] = getattr(auth_info, "matched_industry", None)
     company.raw_signals["target_industries"] = auth_info.target_industries
+    company.raw_signals["detected_country"] = getattr(auth_info, "detected_country", None)
+    company.raw_signals["matches_target_country"] = getattr(auth_info, "matches_target_country", True)
     company.raw_signals["verified_email_count"] = verified_email_count
 
     matched_industry = (getattr(auth_info, "matched_industry", None) or "").strip()
@@ -164,6 +192,11 @@ def build_reformation_search_feedback(
         if (user_context and getattr(user_context, "target_industries", None))
         else "Not specified"
     )
+    selected_country = (
+        (getattr(user_context, "selected_country", None) or "").strip() or None
+        if user_context
+        else None
+    )
 
     if search_prompt and getattr(search_prompt, "searxng", None):
         queries = getattr(search_prompt.searxng, "queries", [])
@@ -173,9 +206,16 @@ def build_reformation_search_feedback(
     else:
         last_prompt_text = str(search_prompt or "None")
 
+    country_mandate = (
+        f" Keep EVERY regenerated query strictly focused on companies in {selected_country}."
+        if selected_country
+        else ""
+    )
+
     reformation_parts = [
         "=== REFORMATION PROMPT ===",
         f"Targeted Industry: {industries_str}",
+        f"Target Country: {selected_country or 'Any (Global)'}",
         f"User Skill(s): {skills_str}",
         f"Status: The generated prompt is not providing unique companies now for skill(s) '{skills_str}' and targeted industry '{industries_str}'. "
         f"Low acceptance/success rate ({success_rate:.1%}) repeated even after resetting search progress to page 0.",
@@ -185,7 +225,7 @@ def build_reformation_search_feedback(
         "",
         "=== MANDATE FOR REGENERATION ===",
         f"Formulate completely new, distinct search queries for {industries_str} and {skills_str}. "
-        f"Pivot to alternative operational business niches, non-technical commercial workflows, or different search phrasing to discover unique, authentic companies without repeating the last queries above.",
+        f"Pivot to alternative operational business niches, non-technical commercial workflows, or different search phrasing to discover unique, authentic companies without repeating the last queries above.{country_mandate}",
     ]
     if rejection_feedbacks:
         reformation_parts.append("\nSample Rejection Reasons:\n" + "\n".join(f"- {r}" for r in rejection_feedbacks[:5]))

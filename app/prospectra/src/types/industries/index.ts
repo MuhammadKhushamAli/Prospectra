@@ -1,11 +1,15 @@
 export interface TargetIndustriesHeaderProps {
   userName?: string;
+  isEditMode?: boolean;
+  onBack?: () => void;
 }
 
 export interface TargetIndustriesFormProps {
   initialIndustries?: string[];
   onSubmit?: (industries: string[]) => void;
   isLoading?: boolean;
+  submitLabel?: string;
+  submittingLabel?: string;
 }
 
 export interface TargetIndustriesFooterLinkProps {

@@ -71,7 +71,8 @@ async def load_user_context_node(state: Dict[str, Any]) -> Dict[str, Any]:
     )
 
     logger.info(
-        f"[LOAD USER CONTEXT] Loaded {len(skills)} skill(s) and {len(target_industries)} target industry(ies)."
+        f"[LOAD USER CONTEXT] Loaded {len(skills)} skill(s), {len(target_industries)} target industry(ies), "
+        f"selected_country={user_context.selected_country or 'Any'}."
     )
 
     return {

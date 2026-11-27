@@ -56,20 +56,30 @@ async def authenticate_companies_node(state: GraphState) -> Dict[str, Any]:
             company_auth_scores[domain] = score_obj
 
     target_industries = getattr(user_context, "target_industries", None) or []
+    target_country = (getattr(user_context, "selected_country", None) or "").strip() or None
     primary_count = sum(
         1
         for s in company_auth_scores.values()
-        if s and s.score >= MIN_AUTH_SCORE and passes_buyer_criteria(s, target_industries)
+        if s
+        and s.score >= MIN_AUTH_SCORE
+        and passes_buyer_criteria(s, target_industries, target_country=target_country)
     )
     fallback_count = sum(
         1
         for s in company_auth_scores.values()
         if s
-        and is_eligible_operating_company(s)
+        and is_eligible_operating_company(s, target_country=target_country)
         and s.score >= MIN_FALLBACK_AUTH_SCORE
-        and not (s.score >= MIN_AUTH_SCORE and passes_buyer_criteria(s, target_industries))
+        and not (
+            s.score >= MIN_AUTH_SCORE
+            and passes_buyer_criteria(s, target_industries, target_country=target_country)
+        )
     )
-    success_count = count_qualified_authenticated_companies(company_auth_scores, target_industries)
+    success_count = count_qualified_authenticated_companies(
+        company_auth_scores,
+        target_industries,
+        target_country=target_country,
+    )
 
     domain_to_name = {c.domain: c.name for c in verified_companies if c.domain}
     ranked_scores = sorted(
@@ -80,6 +90,7 @@ async def authenticate_companies_node(state: GraphState) -> Dict[str, Any]:
 
     log_lines = [
         f"Scored            : {len(company_auth_scores)}/{len(verified_companies)} (errors: {len(auth_error_messages)})",
+        f"Target Country    : {target_country or 'Any (Global)'}",
         f"Primary Aligned   : {primary_count} (score >= {MIN_AUTH_SCORE} & industry-matched)",
         f"Fallback Aligned  : {fallback_count} (real operating businesses scoring >= {MIN_FALLBACK_AUTH_SCORE})",
     ]
@@ -93,10 +104,12 @@ async def authenticate_companies_node(state: GraphState) -> Dict[str, Any]:
             real_flag = "Y" if getattr(s, "is_real_operating_business", False) else "N"
             agency_flag = "Y" if getattr(s, "is_service_provider", False) else "N"
             tech_flag = getattr(s, "has_in_house_tech_team", "unknown")
+            country_flag = "Y" if getattr(s, "matches_target_country", True) else "N"
+            detected_country = getattr(s, "detected_country", None) or "unknown"
             note = (getattr(s, "feedback", None) or getattr(s, "need_hypothesis", None) or "")[:90]
             log_lines.append(
                 f"  - {name} ({dom}) | score={s.score} | real={real_flag} | agency={agency_flag} "
-                f"| tech={tech_flag} | industry={ind}"
+                f"| country={detected_country}({country_flag}) | tech={tech_flag} | industry={ind}"
                 + (f" | {note}" if note else "")
             )
         if len(ranked_scores) > 15:

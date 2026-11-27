@@ -39,6 +39,11 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
         if user_context
         else (state.get("target_industries") or [])
     )
+    target_country = (
+        (getattr(user_context, "selected_country", None) or "").strip() or None
+        if user_context
+        else None
+    )
     pipeline_stats = state.get("pipeline_stats", {})
 
     primary_candidates: List[Company] = []
@@ -49,6 +54,7 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
     no_email_rejected = 0
     non_business_rejected = 0
     agency_rejected = 0
+    wrong_country_rejected = 0
     low_score_rejected = 0
 
     for company in verified_companies:
@@ -70,24 +76,36 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
 
         apply_auth_signals_to_company(company, auth_info, len(verified_emails))
 
-        if not is_eligible_operating_company(auth_info):
+        if not is_eligible_operating_company(auth_info, target_country=target_country):
             if not getattr(auth_info, "is_real_operating_business", False):
                 non_business_rejected += 1
-            else:
+            elif getattr(auth_info, "is_service_provider", False):
                 agency_rejected += 1
+            else:
+                wrong_country_rejected += 1
             rejected_companies.append(company)
-            reason = describe_rejection_reason(auth_info, target_industries, MIN_AUTH_SCORE)
+            reason = describe_rejection_reason(
+                auth_info,
+                target_industries,
+                MIN_AUTH_SCORE,
+                target_country=target_country,
+            )
             rejection_feedbacks.append(f"{company.name} ({company.domain}): {reason}")
             continue
 
-        if passes_buyer_criteria(auth_info, target_industries) and auth_info.score >= MIN_AUTH_SCORE:
+        if passes_buyer_criteria(auth_info, target_industries, target_country=target_country) and auth_info.score >= MIN_AUTH_SCORE:
             primary_candidates.append(company)
         elif auth_info.score >= MIN_FALLBACK_AUTH_SCORE:
             fallback_candidates.append(company)
         else:
             low_score_rejected += 1
             rejected_companies.append(company)
-            reason = describe_rejection_reason(auth_info, target_industries, MIN_FALLBACK_AUTH_SCORE)
+            reason = describe_rejection_reason(
+                auth_info,
+                target_industries,
+                MIN_FALLBACK_AUTH_SCORE,
+                target_country=target_country,
+            )
             rejection_feedbacks.append(f"{company.name} ({company.domain}): {reason}")
 
     def _rank(comp: Company) -> tuple[int, int, int, int]:
@@ -107,11 +125,16 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
             low_score_rejected += 1
             rejected_companies.append(unused)
             auth_obj = company_auth_scores.get(unused.domain)
-            reason = describe_rejection_reason(auth_obj, target_industries, MIN_AUTH_SCORE)
+            reason = describe_rejection_reason(
+                auth_obj,
+                target_industries,
+                MIN_AUTH_SCORE,
+                target_country=target_country,
+            )
             rejection_feedbacks.append(f"{unused.name} ({unused.domain}): {reason}")
     elif fallback_candidates:
         # When 0 companies pass the strict primary bar, select the best-aligned real operating companies
-        # (never agencies or non-businesses, and strictly >= MIN_FALLBACK_AUTH_SCORE).
+        # (never agencies, non-businesses, or wrong-country companies, and strictly >= MIN_FALLBACK_AUTH_SCORE).
         selection_mode = "best_aligned_fallback"
         accepted_companies = fallback_candidates[:MAX_ACCEPTED_PER_RUN]
         for extra in fallback_candidates[MAX_ACCEPTED_PER_RUN:]:
@@ -119,9 +142,10 @@ async def filter_companies_node(state: GraphState) -> Dict[str, Any]:
 
     filter_lines = [
         f"Evaluated         : {len(verified_companies)} verified company(ies)",
+        f"Target Country    : {target_country or 'Any (Global)'}",
         f"Selection Mode    : {selection_mode} (primary threshold={MIN_AUTH_SCORE}, fallback floor={MIN_FALLBACK_AUTH_SCORE})",
         f"Accepted          : {len(accepted_companies)} | Rejected: {len(rejected_companies)}",
-        f"Rejection Causes  : non-business={non_business_rejected}, competing-agency={agency_rejected}, low-score/unaligned={low_score_rejected}, no-email={no_email_rejected}",
+        f"Rejection Causes  : non-business={non_business_rejected}, competing-agency={agency_rejected}, wrong-country={wrong_country_rejected}, low-score/unaligned={low_score_rejected}, no-email={no_email_rejected}",
     ]
     if accepted_companies:
         accepted_preview = ", ".join(

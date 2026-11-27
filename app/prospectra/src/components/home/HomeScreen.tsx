@@ -32,9 +32,10 @@ import { formatDisplayName, isProfileComplete } from "../../services/profileServ
 import { fetchUserIdCardProfile } from "../../helpers/home/homeCardHelpers";
 import type { UserIdCardProfile } from "../../types/profile";
 import type { UserOnboardingStatus } from "../../types/onboarding";
-import { CardSkeleton } from "./CardSkeleton";
+import PLoader from "../ui/PLoader";
 import { UserIdCard } from "./UserIdCard";
 import { TeamManagementButton } from "./TeamManagementButton";
+import { CardEditModal } from "./CardEditModal";
 
 export default function HomeScreen() {
   const colors = useTheme();
@@ -45,9 +46,12 @@ export default function HomeScreen() {
     useState<UserOnboardingStatus | null>(null);
   const [isFounder, setIsFounder] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
   // Track whether profile was previously incomplete so returning from profile-setup flips 3D
   const wasIncompleteRef = useRef<boolean | null>(null);
+  const isNavigatingRef = useRef(false);
 
   // Reanimated shared values (UI thread)
   const translateX = useSharedValue(0);
@@ -55,7 +59,6 @@ export default function HomeScreen() {
   const cardOpacity = useSharedValue(1);
   // 0deg = Front face visible, 180deg = Back face visible
   const flipRotation = useSharedValue(0);
-  const skeletonPulse = useSharedValue(0.45);
 
   const startIdleLeftSwipeAnimation = useCallback(() => {
     idleSwipeX.value = 0;
@@ -81,24 +84,21 @@ export default function HomeScreen() {
   }, [idleSwipeX]);
 
   useEffect(() => {
-    skeletonPulse.value = withRepeat(
-      withSequence(
-        withTiming(0.9, { duration: 750, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0.45, { duration: 750, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      false,
-    );
-  }, [skeletonPulse]);
-
-  useEffect(() => {
-    if (!isLoading) {
+    if (!isLoading && !isNavigating && !isEditModalOpen) {
       startIdleLeftSwipeAnimation();
+    } else {
+      cancelAnimation(idleSwipeX);
     }
     return () => {
       cancelAnimation(idleSwipeX);
     };
-  }, [isLoading, idleSwipeX, startIdleLeftSwipeAnimation]);
+  }, [
+    isLoading,
+    isNavigating,
+    isEditModalOpen,
+    idleSwipeX,
+    startIdleLeftSwipeAnimation,
+  ]);
 
   const complete =
     isProfileComplete(profile) &&
@@ -107,6 +107,10 @@ export default function HomeScreen() {
     onboardingStatus?.hasTargetIndustries !== false;
 
   const handleStartProspecting = useCallback(async () => {
+    if (isNavigatingRef.current) return;
+    isNavigatingRef.current = true;
+    setIsNavigating(true);
+
     try {
       const status = await checkUserOnboardingStatus();
       if (status.targetRoute !== "/home") {
@@ -127,7 +131,10 @@ export default function HomeScreen() {
     useCallback(() => {
       let isMounted = true;
 
-      // Immediately reset swipe position, opacity & restart subtle left-swipe hint when returning to Home
+      // Immediately reset navigation state, swipe position, opacity & restart subtle left-swipe hint when returning to Home
+      isNavigatingRef.current = false;
+      setIsNavigating(false);
+      setIsEditModalOpen(false);
       translateX.value = 0;
       cardOpacity.value = 1;
       startIdleLeftSwipeAnimation();
@@ -220,7 +227,7 @@ export default function HomeScreen() {
   const swipeThreshold = Math.min(120, Math.round(screenWidth * 0.35));
 
   const panGesture = Gesture.Pan()
-    .enabled(!isLoading)
+    .enabled(!isLoading && !isNavigating && !isEditModalOpen)
     .activeOffsetX([-10, 10])
     .onBegin(() => {
       "worklet";
@@ -328,57 +335,72 @@ export default function HomeScreen() {
     return { opacity };
   });
 
-  const skeletonAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: skeletonPulse.value,
-  }));
-
   const displayName = formatDisplayName(profile?.name);
   const userInitial =
     displayName.charAt(0).toUpperCase() ||
     profile?.name?.trim()?.charAt(0)?.toUpperCase() ||
     "P";
 
+  if (isLoading || isNavigating) {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+        <PLoader isLoading={true} fullScreen />
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.screenContainer}>
-        {isLoading ? (
-          <CardSkeleton
+        <UserIdCard
+          profile={profile}
+          displayName={displayName}
+          userInitial={userInitial}
+          complete={complete}
+          panGesture={panGesture}
+          cardDragAnimatedStyle={cardDragAnimatedStyle}
+          frontFaceAnimatedStyle={frontFaceAnimatedStyle}
+          backFaceAnimatedStyle={backFaceAnimatedStyle}
+          onNavigate={navigateFromCard}
+          onEdit={() => setIsEditModalOpen(true)}
+          colors={colors}
+        />
+
+        {/* Swipe Hint Text (fades out as user drags) */}
+        <Animated.View style={[styles.hintWrap, hintAnimatedStyle]}>
+          <Text style={[styles.hintText, { color: colors.textSecondary }]}>
+            {complete
+              ? "Swipe to prospect ›››"
+              : "Swipe to complete profile ›››"}
+          </Text>
+        </Animated.View>
+
+        {isFounder && (
+          <TeamManagementButton
+            onPress={() => router.push("/admin" as any)}
             colors={colors}
-            animatedStyle={skeletonAnimatedStyle}
           />
-        ) : (
-          <>
-            <UserIdCard
-              profile={profile}
-              displayName={displayName}
-              userInitial={userInitial}
-              complete={complete}
-              panGesture={panGesture}
-              cardDragAnimatedStyle={cardDragAnimatedStyle}
-              frontFaceAnimatedStyle={frontFaceAnimatedStyle}
-              backFaceAnimatedStyle={backFaceAnimatedStyle}
-              onNavigate={navigateFromCard}
-              colors={colors}
-            />
-
-            {/* Swipe Hint Text (fades out as user drags) */}
-            <Animated.View style={[styles.hintWrap, hintAnimatedStyle]}>
-              <Text style={[styles.hintText, { color: colors.textSecondary }]}>
-                {complete
-                  ? "Swipe to prospect ›››"
-                  : "Swipe to complete profile ›››"}
-              </Text>
-            </Animated.View>
-
-            {isFounder && (
-              <TeamManagementButton
-                onPress={() => router.push("/admin" as any)}
-                colors={colors}
-              />
-            )}
-          </>
         )}
       </View>
+
+      <CardEditModal
+        visible={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+        onEditTargetIndustries={() => {
+          setIsEditModalOpen(false);
+          router.push({
+            pathname: "/target-industries",
+            params: { mode: "edit" },
+          } as any);
+        }}
+        onEditProjects={() => {
+          setIsEditModalOpen(false);
+          router.push({
+            pathname: "/projects",
+            params: { mode: "edit" },
+          } as any);
+        }}
+      />
     </SafeAreaView>
   );
 }

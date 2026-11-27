@@ -6,6 +6,7 @@ CREATE TABLE user_profiles (
     email TEXT NOT NULL,
     github_url TEXT,
     linkedin_url TEXT,
+    selected_country TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (org_id, user_id),
     FOREIGN KEY (org_id, user_id)

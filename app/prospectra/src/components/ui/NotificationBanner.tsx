@@ -1,5 +1,7 @@
+import { useEffect, useRef } from "react";
 import { AlertCircle, CheckCircle2, X } from "lucide-react-native";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
@@ -8,16 +10,30 @@ import type { NotificationBannerProps } from "../../types/ui";
 
 export type { NotificationBannerProps };
 
+const AUTO_DISMISS_MS = 60_000;
+
 export default function NotificationBanner({
   variant,
   message,
   onDismiss,
 }: NotificationBannerProps) {
   const colors = useTheme();
+  const insets = useSafeAreaInsets();
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      onDismissRef.current?.();
+    }, AUTO_DISMISS_MS);
+    return () => clearTimeout(timer);
+  }, [variant, message]);
+
   const isError = variant === notificationVariant.error;
   const color = isError ? colors.error : colors.success;
   const softBg = isError ? colors.errorSoft : colors.successSoft;
   const Icon = isError ? AlertCircle : CheckCircle2;
+  const topOffset = Math.max(insets.top, tokens.spacing.sm) + tokens.spacing.md;
 
   return (
     <Pressable
@@ -27,6 +43,7 @@ export default function NotificationBanner({
       style={({ pressed }) => [
         styles.banner,
         {
+          top: topOffset,
           backgroundColor: colors.surface,
           borderColor: isError ? colors.errorBorder : colors.successBorder,
           opacity: pressed ? 0.92 : 1,
@@ -60,7 +77,6 @@ export default function NotificationBanner({
 const styles = StyleSheet.create({
   banner: {
     position: "absolute",
-    top: tokens.spacing.md,
     left: tokens.spacing.lg,
     right: tokens.spacing.lg,
     maxWidth: 440,

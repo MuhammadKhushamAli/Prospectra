@@ -13,6 +13,7 @@ export interface ProspectingData {
   orgId: string | null;
   orgName?: string | null;
   orgDomain?: string | null;
+  selectedCountry?: string | null;
 }
 
 export interface SearchCompanyRequest {

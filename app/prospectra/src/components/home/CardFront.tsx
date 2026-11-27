@@ -1,6 +1,7 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
-import { Building2, Globe, Mail } from "lucide-react-native";
+import { Building2, Globe, Mail, Pencil } from "lucide-react-native";
 
 import { tokens } from "../../constants/theme";
 import type { UserIdCardProfile } from "../../types/profile";
@@ -12,6 +13,8 @@ interface CardFrontProps {
   colors: any;
   animatedStyle: any;
   pointerEvents?: "auto" | "none";
+  onEdit?: () => void;
+  editGesture?: any;
 }
 
 export function CardFront({
@@ -21,7 +24,31 @@ export function CardFront({
   colors,
   animatedStyle,
   pointerEvents = "auto",
+  onEdit,
+  editGesture,
 }: CardFrontProps) {
+  const editButton = onEdit ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Edit target industries and projects"
+      hitSlop={8}
+      onPress={(e: any) => {
+        e?.stopPropagation?.();
+        onEdit();
+      }}
+      style={({ pressed }) => [
+        styles.editButton,
+        {
+          backgroundColor: colors.cardAccentSoft,
+          borderColor: colors.cardBorder,
+          opacity: pressed ? 0.7 : 1,
+        },
+      ]}
+    >
+      <Pencil size={14} color={colors.cardAccent} strokeWidth={1.9} />
+    </Pressable>
+  ) : null;
+
   return (
     <Animated.View
       pointerEvents={pointerEvents}
@@ -42,6 +69,17 @@ export function CardFront({
           { backgroundColor: colors.cardDivider },
         ]}
       />
+
+      {/* Top-Right Edit Trigger for Target Industries & Projects */}
+      {editButton ? (
+        <View style={styles.editButtonAnchor}>
+          {editGesture ? (
+            <GestureDetector gesture={editGesture}>{editButton}</GestureDetector>
+          ) : (
+            editButton
+          )}
+        </View>
+      ) : null}
 
       {/* App Brand Mark */}
       <View style={styles.brandRow}>
@@ -183,6 +221,20 @@ const styles = StyleSheet.create({
     right: 24,
     height: 1,
     borderRadius: tokens.radius.full,
+  },
+  editButtonAnchor: {
+    position: "absolute",
+    top: tokens.spacing.md + 4,
+    right: tokens.spacing.md + 4,
+    zIndex: 10,
+  },
+  editButton: {
+    width: 34,
+    height: 34,
+    borderRadius: tokens.radius.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   brandRow: {
     flexDirection: "row",

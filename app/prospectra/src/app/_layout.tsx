@@ -8,11 +8,12 @@ import {
 } from "@expo-google-fonts/dm-sans";
 import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from "expo-router";
 import * as NativeSplashScreen from "expo-splash-screen";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, useColorScheme, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { theme } from "../constants/theme";
+import { preloadCountries } from "../services/countriesService";
 import SplashScreen from "./splashScreen/splashScreen";
 
 NativeSplashScreen.preventAutoHideAsync();
@@ -29,6 +30,13 @@ export default function RootLayout() {
   });
   const [showSplash, setShowSplash] = useState(true);
   const splashHiddenRef = useRef(false);
+
+  // Fetch all world countries dynamically via a single deduplicated API call when the app opens
+  useEffect(() => {
+    void preloadCountries().catch(() => {
+      // Non-fatal at boot; the company search selector offers a retry option if offline at startup
+    });
+  }, []);
 
   const hideNativeSplash = useCallback(() => {
     if (splashHiddenRef.current) return;

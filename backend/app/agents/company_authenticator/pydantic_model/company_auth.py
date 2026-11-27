@@ -67,6 +67,14 @@ class CompanyAuth(BaseModel):
         default=None,
         description="Cleaner formal company name if the scraped title had website noise.",
     )
+    detected_country: Optional[str] = Field(
+        default=None,
+        description="Country where the company appears to operate or be headquartered based on domain TLD, address, phone number, currency, and website content, or null if indeterminate.",
+    )
+    matches_target_country: bool = Field(
+        default=True,
+        description="True if no target_country is specified OR the company operates in / is headquartered in the user's target_country. False if the company is clearly based in a different country.",
+    )
 
     @model_validator(mode="after")
     def sync_skills_and_validate_feedback(self) -> CompanyAuth:
@@ -95,6 +103,9 @@ class CompanyAuth(BaseModel):
                 self.feedback = "Not a real operating business (directory, publisher, association, or non-company)."
             elif self.is_service_provider:
                 self.feedback = "Direct competing software development agency or IT consultancy."
+            elif not self.matches_target_country:
+                detected = (self.detected_country or "another country").strip()
+                self.feedback = f"Company is located in {detected}, which does not match the user's selected target country."
             else:
                 self.feedback = f"Partial alignment with user skills and target industries (score {self.score})."
         return self

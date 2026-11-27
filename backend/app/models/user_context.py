@@ -19,3 +19,4 @@ class UserContext:
     linkedin_url: Optional[str] = None
     skills: Optional[List[Skill]] = None
     target_industries: Optional[List[str]] = None
+    selected_country: Optional[str] = None

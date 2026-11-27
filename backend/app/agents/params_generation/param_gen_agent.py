@@ -57,7 +57,12 @@ async def generate_params(
         pydantic_model=PromptGenerationResponse,
     )
 
-    return _enforce_query_rules(response, target_industries, skills_list)
+    return _enforce_query_rules(
+        response,
+        target_industries,
+        skills_list,
+        selected_country=getattr(user_context, "selected_country", None),
+    )
 
 
 __all__ = [

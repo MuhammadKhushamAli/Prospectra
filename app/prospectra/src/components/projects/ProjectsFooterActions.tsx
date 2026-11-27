@@ -12,6 +12,8 @@ export default function ProjectsFooterActions({
   onSkip,
   isLoading = false,
   canSubmit = true,
+  submitLabel,
+  submittingLabel,
 }: ProjectsFooterActionsProps) {
   const colors = useTheme();
 
@@ -40,7 +42,9 @@ export default function ProjectsFooterActions({
       {/* Primary Submit Button */}
       <Button
         label={
-          isLoading ? "Saving projects..." : "Continue to target industries"
+          isLoading
+            ? (submittingLabel ?? "Saving projects...")
+            : (submitLabel ?? "Continue to target industries")
         }
         onPress={onSubmit}
         disabled={isLoading || !canSubmit}

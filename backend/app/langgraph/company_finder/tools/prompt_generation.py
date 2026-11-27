@@ -38,6 +38,7 @@ async def generate_search_prompt_node(state: GraphState) -> Dict[str, Any]:
 
     log_lines = [
         f"User ID          : {getattr(user_context, 'user_id', 'unknown')}",
+        f"Target Country   : {getattr(user_context, 'selected_country', None) or 'Any (Global)'}",
         f"Target Industries: {target_industries} ({len(covered_industries)}/{industries_count} covered)",
         f"Skills ({len(skills_names)})       : {skills_names}",
         f"Language         : {result.searxng.language} | Time Range: {result.searxng.time_range or 'any'}",

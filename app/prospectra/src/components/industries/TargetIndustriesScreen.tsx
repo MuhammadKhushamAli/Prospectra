@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 
 import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
@@ -28,6 +28,8 @@ import {
 
 export default function TargetIndustriesScreen() {
   const colors = useTheme();
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const isEditMode = mode === "edit";
   const { saveTargetIndustries, fetchTargetIndustries, isLoading } =
     useTargetIndustries();
   const [userName, setUserName] = useState<string>("");
@@ -98,8 +100,12 @@ export default function TargetIndustriesScreen() {
         variant: notificationVariant.success,
         message: targetIndustriesCopy.success,
       });
-      // Profile is now considered complete! Advance to Dashboard
-      router.replace("/home");
+      // Profile is now considered complete! Return to Home
+      if (isEditMode && router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace("/home");
+      }
     } catch (err: any) {
       const msg =
         err?.message || "Failed to save target industries. Please try again.";
@@ -169,17 +175,29 @@ export default function TargetIndustriesScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <TargetIndustriesHeader userName={userName} />
+          <TargetIndustriesHeader
+            userName={userName}
+            isEditMode={isEditMode}
+            onBack={() =>
+              router.canGoBack() ? router.back() : router.replace("/home")
+            }
+          />
           <TargetIndustriesForm
             initialIndustries={initialIndustries}
             onSubmit={handleSaveIndustries}
             isLoading={isLoading}
+            submitLabel={isEditMode ? "Save Target Industries" : undefined}
+            submittingLabel={
+              isEditMode ? "Saving target industries..." : undefined
+            }
           />
-          <TargetIndustriesFooterLink
-            onBackToProfile={handleBackToProfile}
-            onBackToDashboard={handleBackToDashboard}
-            onSignOut={handleSignOut}
-          />
+          {!isEditMode ? (
+            <TargetIndustriesFooterLink
+              onBackToProfile={handleBackToProfile}
+              onBackToDashboard={handleBackToDashboard}
+              onSignOut={handleSignOut}
+            />
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

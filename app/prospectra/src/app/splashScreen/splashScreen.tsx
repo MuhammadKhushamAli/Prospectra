@@ -60,7 +60,8 @@ export default function SplashScreen({ onFinish }: { onFinish: () => void }) {
   const colors = theme[colorScheme === "dark" ? "dark" : "light"];
   const { height, width } = useWindowDimensions();
   const reducedMotion = Boolean(useReducedMotion());
-  const logoSize = Math.min(width * 0.36, height * 0.18);
+  const logoSize = Math.min(width * 0.28, height * 0.14);
+  const logoRadius = Math.round(logoSize * 0.24);
   const letterDistance = Math.max(tokens.spacing.xl + tokens.spacing.lg, height * 0.07);
   const groupOffset = (tokens.fontSize.xl + tokens.spacing.md) / 2;
   const logoY = useSharedValue(reducedMotion ? 0 : -height);
@@ -99,8 +100,23 @@ export default function SplashScreen({ onFinish }: { onFinish: () => void }) {
   return (
     <Animated.View style={[styles.screen, { backgroundColor: colors.background }, screenStyle]}>
       <View style={[styles.content, { transform: [{ translateY: -groupOffset }] }]}>
-        <Animated.View style={logoStyle}>
-          <Image source={colors.icon} style={{ height: logoSize, width: logoSize }} />
+        <Animated.View
+          style={[
+            logoStyle,
+            {
+              borderRadius: logoRadius,
+              overflow: "hidden",
+            },
+          ]}
+        >
+          <Image
+            source={colors.icon}
+            style={{
+              height: logoSize,
+              width: logoSize,
+              borderRadius: logoRadius,
+            }}
+          />
         </Animated.View>
         <View style={{ height: tokens.spacing.md }} />
         <View style={styles.word}>

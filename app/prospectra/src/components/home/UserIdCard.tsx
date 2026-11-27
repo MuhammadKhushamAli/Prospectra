@@ -1,3 +1,4 @@
+import { useCallback, useMemo, useRef } from "react";
 import { StyleSheet } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
@@ -17,6 +18,7 @@ interface UserIdCardProps {
   frontFaceAnimatedStyle: any;
   backFaceAnimatedStyle: any;
   onNavigate: () => void;
+  onEdit?: () => void;
   colors: any;
 }
 
@@ -30,14 +32,46 @@ export function UserIdCard({
   frontFaceAnimatedStyle,
   backFaceAnimatedStyle,
   onNavigate,
+  onEdit,
   colors,
 }: UserIdCardProps) {
-  const tapGesture = Gesture.Tap()
-    .maxDuration(250)
-    .onEnd(() => {
-      "worklet";
-      scheduleOnRN(onNavigate);
-    });
+  const lastEditPressRef = useRef<number>(0);
+
+  const handleEditPress = useCallback(() => {
+    if (!onEdit) return;
+    const now = Date.now();
+    if (now - lastEditPressRef.current < 350) return;
+    lastEditPressRef.current = now;
+    onEdit();
+  }, [onEdit]);
+
+  const handleCardTap = useCallback(() => {
+    if (Date.now() - lastEditPressRef.current < 450) return;
+    onNavigate();
+  }, [onNavigate]);
+
+  const editTapGesture = useMemo(
+    () =>
+      Gesture.Tap()
+        .maxDuration(350)
+        .onEnd(() => {
+          "worklet";
+          scheduleOnRN(handleEditPress);
+        }),
+    [handleEditPress],
+  );
+
+  const tapGesture = useMemo(
+    () =>
+      Gesture.Tap()
+        .maxDuration(250)
+        .requireExternalGestureToFail(editTapGesture)
+        .onEnd(() => {
+          "worklet";
+          scheduleOnRN(handleCardTap);
+        }),
+    [editTapGesture, handleCardTap],
+  );
 
   const composedGesture = Gesture.Race(panGesture, tapGesture);
 
@@ -71,6 +105,8 @@ export function UserIdCard({
           colors={colors}
           animatedStyle={frontFaceAnimatedStyle}
           pointerEvents={complete ? "auto" : "none"}
+          onEdit={complete && onEdit ? handleEditPress : undefined}
+          editGesture={complete && onEdit ? editTapGesture : undefined}
         />
 
         <CardBack

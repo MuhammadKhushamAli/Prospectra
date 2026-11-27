@@ -11,14 +11,54 @@ from app.models.user_context import UserContext
 from app.utils.constants.agent_constants import DEFAULT_EXCLUSIONS
 
 
+_US_COUNTRY_NAMES = {
+    "united states",
+    "united states of america",
+    "usa",
+    "u.s.a.",
+    "us",
+    "u.s.",
+}
+
+
+def _apply_country_guardrail(text: str, selected_country: Optional[str]) -> str:
+    """Ensure a SearXNG query strictly includes selected_country and strips stray USA tokens for non-US targets."""
+    clean_country = (selected_country or "").strip()
+    if not clean_country:
+        return text
+
+    neg_match = re.search(r"(?:^|\s)-\S+", text)
+    if neg_match:
+        positive_part = text[: neg_match.start()].strip()
+        exclusions_part = text[neg_match.start() :].strip()
+    else:
+        positive_part = text.strip()
+        exclusions_part = ""
+
+    if clean_country.lower() not in _US_COUNTRY_NAMES:
+        positive_part = re.sub(
+            r"(?i)(?<!\w)(?:united\s+states(?:\s+of\s+america)?|u\.s\.a\.|usa)(?!\w)",
+            "",
+            positive_part,
+        )
+        positive_part = re.sub(r"\s+", " ", positive_part).strip()
+
+    if not re.search(rf"(?i)(?<!\w){re.escape(clean_country)}(?!\w)", positive_part):
+        positive_part = f"{positive_part} {clean_country}".strip()
+
+    return f"{positive_part} {exclusions_part}".strip() if exclusions_part else positive_part
+
+
 def _enforce_query_rules(
     prompt_resp: PromptGenerationResponse,
     target_industries: List[str],
     skills_list: List[str],
+    selected_country: Optional[str] = None,
 ) -> PromptGenerationResponse:
-    """Apply deterministic guardrails to generated SearXNG queries, guaranteeing every target industry is represented."""
+    """Apply deterministic guardrails to generated SearXNG queries, guaranteeing every target industry and selected country are represented."""
     clean_target_industries = [ind.strip() for ind in target_industries if ind.strip()] if target_industries else []
     target_ind_lookup = {ind.lower(): ind for ind in clean_target_industries}
+    clean_country = (selected_country or "").strip() or None
 
     clean_queries: List[SearxngQuery] = []
     seen_queries = set()
@@ -34,6 +74,9 @@ def _enforce_query_rules(
         )
         text = re.sub(r"\s+", " ", text).strip()
 
+        if clean_country:
+            text = _apply_country_guardrail(text, clean_country)
+
         if not re.search(r"(?i)(?:^|\s)-agency(?:\s|$)", text):
             text = f"{text} -agency"
         if not re.search(r"(?i)(?:^|\s)-jobs(?:\s|$)", text):
@@ -43,6 +86,8 @@ def _enforce_query_rules(
 
         if len(text) > 450:
             text = text[:450].rsplit(" ", 1)[0]
+            if clean_country:
+                text = _apply_country_guardrail(text, clean_country)
 
         raw_ind = (q.target_industry or "").strip()
         matched_ind = target_ind_lookup.get(
@@ -65,7 +110,8 @@ def _enforce_query_rules(
         for ind in clean_target_industries:
             if ind.lower() not in covered_industries:
                 clean_ind_terms = re.sub(r"\s+", " ", re.sub(r"[&/]+", " ", ind)).strip()
-                fallback_query_text = f"{clean_ind_terms} company official website USA {DEFAULT_EXCLUSIONS}"
+                country_suffix = f" {clean_country}" if clean_country else ""
+                fallback_query_text = f"{clean_ind_terms} company official website{country_suffix} {DEFAULT_EXCLUSIONS}"
                 clean_queries.append(
                     SearxngQuery(
                         query=fallback_query_text,
@@ -100,9 +146,10 @@ def _enforce_query_rules(
         clean_queries = balanced_queries[:max_allowed_queries]
 
     if not clean_queries:
+        country_suffix = f" {clean_country}" if clean_country else ""
         clean_queries.append(
             SearxngQuery(
-                query=f" independent business official website needs these skills {skills_list} {DEFAULT_EXCLUSIONS}",
+                query=f"independent business official website{country_suffix} needs these skills {skills_list} {DEFAULT_EXCLUSIONS}",
                 target_industry=clean_target_industries[0] if clean_target_industries else None,
             )
         )
@@ -158,6 +205,8 @@ def build_param_gen_user_input(
             "Generate 3 to 5 high-precision SearXNG queries covering each of those deduced industries."
         )
 
+    selected_country = (getattr(user_context, "selected_country", None) or "").strip() or None
+
     user_input = (
         f"=== USER PROFILE & SKILLS ===\n"
         f"Full Name: {user_context.full_name}\n"
@@ -165,6 +214,15 @@ def build_param_gen_user_input(
         f"=== TARGET INDUSTRIES INSTRUCTION ===\n"
         f"{industry_instruction}\n"
     )
+
+    if selected_country:
+        user_input += (
+            f"\n=== MANDATORY TARGET COUNTRY ===\n"
+            f"Target Country: {selected_country}\n"
+            f"STRICT REQUIREMENT: Search ONLY for operating companies located in or headquartered in {selected_country}. "
+            f"Every single generated SearXNG query MUST explicitly include '{selected_country}' so search results come strictly from {selected_country}. "
+            f"Do NOT target USA or any other country.\n"
+        )
 
     if search_feedback or previous_prompt:
         user_input += "\n=== FEEDBACK FROM PREVIOUS SEARCH RUN ===\n"

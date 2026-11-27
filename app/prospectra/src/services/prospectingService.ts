@@ -5,6 +5,7 @@ import { TABLES } from "../constants/tables";
 import { DB_KEYS } from "../constants/dbKeys";
 import { resolveUserOrgMembership } from "./onboarding/resolveUserOrgMembership";
 import { resolveAuthToken, resolveOrganizationId } from "./emailGenerationService";
+import { fetchUserSelectedCountry } from "./profileService";
 import type {
   CompanyProspect,
   EmailProspect,
@@ -308,6 +309,7 @@ export async function fetchProspectingData(
       orgId: null,
       orgName: "Workspace",
       orgDomain: null,
+      selectedCountry: null,
     };
   }
 
@@ -328,6 +330,7 @@ export async function fetchProspectingData(
       orgId: null,
       orgName: orgName || "Primary Workspace",
       orgDomain: null,
+      selectedCountry: null,
     };
   }
 
@@ -352,6 +355,13 @@ export async function fetchProspectingData(
     role === "founder" && targetUserId && targetUserId.trim()
       ? targetUserId.trim()
       : currentUserId;
+
+  // Fetch the selected target country from user_profiles in Supabase
+  const selectedCountry = await fetchUserSelectedCountry(
+    supabase,
+    orgId,
+    effectiveUserId,
+  );
 
   // Query emails specifically sent by effectiveUserId in this organization
   const { data: emailRows } = await supabase
@@ -437,6 +447,7 @@ export async function fetchProspectingData(
     orgId,
     orgName: orgName || "Organization",
     orgDomain,
+    selectedCountry,
   };
 }
 

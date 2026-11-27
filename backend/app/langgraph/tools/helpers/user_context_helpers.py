@@ -25,11 +25,11 @@ async def fetch_user_profile(
     user_id: str,
     org_id: str,
 ) -> Dict[str, Any]:
-    """Fetch user full_name and email from user_profiles table."""
+    """Fetch user profile fields (including selected_country) from user_profiles table."""
     try:
         response = await (
             supabase.table(USER_PROFILES_TABLE)
-            .select("full_name, headline, email, github_url, linkedin_url")
+            .select("full_name, headline, email, github_url, linkedin_url, selected_country")
             .eq("user_id", user_id)
             .eq("org_id", org_id)
             .single()
@@ -37,6 +37,20 @@ async def fetch_user_profile(
         )
         return response.data or {}
     except Exception as exc:
+        if "selected_country" in str(exc).lower():
+            try:
+                fallback_res = await (
+                    supabase.table(USER_PROFILES_TABLE)
+                    .select("full_name, headline, email, github_url, linkedin_url")
+                    .eq("user_id", user_id)
+                    .eq("org_id", org_id)
+                    .single()
+                    .execute()
+                )
+                return fallback_res.data or {}
+            except Exception as fallback_exc:
+                logger.warning(f"Warning: Failed to fetch profile for user {user_id}: {str(fallback_exc)}")
+                return {}
         logger.warning(f"Warning: Failed to fetch profile for user {user_id}: {str(exc)}")
         return {}
 
@@ -190,6 +204,10 @@ def build_user_context(
     org_domain: Optional[str] = None,
 ) -> UserContext:
     """Instantiate and return the UserContext dataclass."""
+    raw_country = profile.get("selected_country")
+    selected_country = (
+        str(raw_country).strip() if isinstance(raw_country, str) and raw_country.strip() else None
+    )
     return UserContext(
         user_id=user_id,
         org_id=org_id,
@@ -202,4 +220,5 @@ def build_user_context(
         linkedin_url=profile.get("linkedin_url"),
         skills=skills,
         target_industries=target_industries if target_industries else None,
+        selected_country=selected_country,
     )

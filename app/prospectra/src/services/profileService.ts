@@ -335,6 +335,105 @@ export async function updateProfileWithSupabase(
 }
 
 /**
+ * Fetch the user's selected target country directly from user_profiles.
+ */
+export async function fetchUserSelectedCountry(
+  supabase: ReturnType<typeof getSupabaseClient>,
+  orgId: string | null,
+  userId: string,
+): Promise<string | null> {
+  try {
+    let query = supabase
+      .from(TABLES.USER_PROFILES)
+      .select(DB_KEYS.SELECTED_COUNTRY)
+      .eq(DB_KEYS.USER_ID, userId);
+
+    if (orgId) {
+      query = query.eq(DB_KEYS.ORG_ID, orgId);
+    }
+
+    const { data, error } = await query.limit(1).maybeSingle();
+    if (error) {
+      return null;
+    }
+
+    const raw = (data as Record<string, unknown> | null)?.[
+      DB_KEYS.SELECTED_COUNTRY
+    ];
+    return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persist the user's selected target country on their user_profiles row in Supabase
+ * and reset SearXNG pagination so the new country starts freshly from page 1.
+ */
+export async function updateUserSelectedCountry(
+  country: string | null,
+  explicitOrgId?: string | null,
+): Promise<string | null> {
+  const supabase = getSupabaseClient();
+  const { data: sessionData, error: sessionErr } =
+    await supabase.auth.getSession();
+  if (sessionErr) throw sessionErr;
+  const user = sessionData.session?.user;
+  if (!user) throw new Error("No authenticated session found.");
+
+  const orgId = explicitOrgId || (await resolveProfileOrgId(supabase, user.id));
+  const normalizedCountry = country?.trim() || null;
+
+  const { data: updatedRow, error: updateErr } = await supabase
+    .from(TABLES.USER_PROFILES)
+    .update({ [DB_KEYS.SELECTED_COUNTRY]: normalizedCountry })
+    .eq(DB_KEYS.ORG_ID, orgId)
+    .eq(DB_KEYS.USER_ID, user.id)
+    .select(DB_KEYS.SELECTED_COUNTRY)
+    .maybeSingle();
+
+  if (updateErr) {
+    const errMsg = String(updateErr.message || "");
+    if (errMsg.toLowerCase().includes("selected_country")) {
+      throw new Error(
+        "Database migration required: selected_country column is missing on user_profiles.",
+      );
+    }
+    throw updateErr;
+  }
+
+  if (!updatedRow) {
+    const { data: fallbackRow, error: fallbackErr } = await supabase
+      .from(TABLES.USER_PROFILES)
+      .update({ [DB_KEYS.SELECTED_COUNTRY]: normalizedCountry })
+      .eq(DB_KEYS.USER_ID, user.id)
+      .select(DB_KEYS.SELECTED_COUNTRY)
+      .maybeSingle();
+
+    if (fallbackErr) throw fallbackErr;
+    if (!fallbackRow) {
+      throw new Error(
+        "User profile record not found. Please complete profile setup first.",
+      );
+    }
+  }
+
+  // Best-effort reset of SearXNG search page progress so the newly chosen country starts at page 1
+  try {
+    await supabase
+      .from(TABLES.SEARCH_PROGRESS)
+      .update({ [DB_KEYS.LAST_PAGE_FETCHED]: 0 })
+      .eq(DB_KEYS.ORG_ID, orgId)
+      .eq(DB_KEYS.USER_ID, user.id)
+      .eq(DB_KEYS.SOURCE, "searxng");
+  } catch {
+    // Non-fatal if no search_progress row exists yet
+  }
+
+  return normalizedCountry;
+}
+
+/**
  * Fetch current user profile and skills from Supabase.
  */
 export async function getProfileFromSupabase(): Promise<UserProfileData | null> {
@@ -344,14 +443,34 @@ export async function getProfileFromSupabase(): Promise<UserProfileData | null> 
 
   const user = sessionData.session.user;
 
-  const { data: profileRow } = await supabase
+  let profileRow: Record<string, any> | null = null;
+  const primaryRes = await supabase
     .from(TABLES.USER_PROFILES)
     .select(
-      `${DB_KEYS.ORG_ID}, ${DB_KEYS.HEADLINE}, ${DB_KEYS.FULL_NAME}, ${DB_KEYS.EMAIL}, ${DB_KEYS.GITHUB_URL}, ${DB_KEYS.LINKEDIN_URL}`,
+      `${DB_KEYS.ORG_ID}, ${DB_KEYS.HEADLINE}, ${DB_KEYS.FULL_NAME}, ${DB_KEYS.EMAIL}, ${DB_KEYS.GITHUB_URL}, ${DB_KEYS.LINKEDIN_URL}, ${DB_KEYS.SELECTED_COUNTRY}`,
     )
     .eq(DB_KEYS.USER_ID, user.id)
     .limit(1)
     .maybeSingle();
+
+  if (
+    primaryRes.error &&
+    String(primaryRes.error.message || "")
+      .toLowerCase()
+      .includes("selected_country")
+  ) {
+    const fallbackRes = await supabase
+      .from(TABLES.USER_PROFILES)
+      .select(
+        `${DB_KEYS.ORG_ID}, ${DB_KEYS.HEADLINE}, ${DB_KEYS.FULL_NAME}, ${DB_KEYS.EMAIL}, ${DB_KEYS.GITHUB_URL}, ${DB_KEYS.LINKEDIN_URL}`,
+      )
+      .eq(DB_KEYS.USER_ID, user.id)
+      .limit(1)
+      .maybeSingle();
+    profileRow = fallbackRes.data;
+  } else {
+    profileRow = primaryRes.data;
+  }
 
   if (!profileRow) return null;
 
@@ -366,5 +485,10 @@ export async function getProfileFromSupabase(): Promise<UserProfileData | null> 
     orgId: profileRow.org_id,
     githubUrl: profileRow.github_url || null,
     linkedinUrl: profileRow.linkedin_url || null,
+    selectedCountry:
+      typeof profileRow.selected_country === "string" &&
+      profileRow.selected_country.trim()
+        ? profileRow.selected_country.trim()
+        : null,
   };
 }

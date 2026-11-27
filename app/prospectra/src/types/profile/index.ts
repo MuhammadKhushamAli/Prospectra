@@ -8,6 +8,7 @@ interface UserProfile {
   email: string;
   github_url?: string | null;
   linkedin_url?: string | null;
+  selected_country?: string | null;
   created_at: string;
 }
 
@@ -27,6 +28,7 @@ interface UserProfileData {
   orgId?: string | null;
   githubUrl?: string | null;
   linkedinUrl?: string | null;
+  selectedCountry?: string | null;
 }
 
 interface UserIdCardProfile {

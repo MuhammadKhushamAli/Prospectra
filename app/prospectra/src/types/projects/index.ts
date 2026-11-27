@@ -21,6 +21,8 @@ export interface ProjectsHeaderProps {
   githubUsername?: string | null;
   onRefreshFromGithub?: () => void;
   isRefreshing?: boolean;
+  isEditMode?: boolean;
+  onBack?: () => void;
 }
 
 export interface ProjectCardProps {
@@ -43,4 +45,6 @@ export interface ProjectsFooterActionsProps {
   onSkip?: () => void;
   isLoading?: boolean;
   canSubmit?: boolean;
+  submitLabel?: string;
+  submittingLabel?: string;
 }

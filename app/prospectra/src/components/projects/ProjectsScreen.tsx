@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 
 import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
@@ -35,6 +35,8 @@ import { notificationVariant } from "../../constants/constants";
 
 export default function ProjectsScreen() {
   const colors = useTheme();
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const isEditMode = mode === "edit";
 
   const [userId, setUserId] = useState<string>("");
   const [orgId, setOrgId] = useState<string>("");
@@ -240,7 +242,12 @@ export default function ProjectsScreen() {
     }
 
     if (!userId || !orgId) {
-      router.replace("/target-industries" as any);
+      if (isEditMode) {
+        if (router.canGoBack()) router.back();
+        else router.replace("/home");
+      } else {
+        router.replace("/target-industries" as any);
+      }
       return;
     }
 
@@ -252,8 +259,16 @@ export default function ProjectsScreen() {
         variant: notificationVariant.success,
         message: "Projects saved successfully.",
       });
-      // Advance to Target Industries page
-      router.replace("/target-industries" as any);
+      if (isEditMode) {
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          router.replace("/home");
+        }
+      } else {
+        // Advance to Target Industries page
+        router.replace("/target-industries" as any);
+      }
     } catch (err: any) {
       setNotification({
         variant: notificationVariant.error,
@@ -311,6 +326,10 @@ export default function ProjectsScreen() {
             githubUsername={githubUsername}
             onRefreshFromGithub={handleRefreshFromGithub}
             isRefreshing={isRefreshingGithub}
+            isEditMode={isEditMode}
+            onBack={() =>
+              router.canGoBack() ? router.back() : router.replace("/home")
+            }
           />
 
           {/* Projects List or Empty State */}
@@ -337,9 +356,11 @@ export default function ProjectsScreen() {
           <ProjectsFooterActions
             onAddProject={handleOpenAddModal}
             onSubmit={handleSubmitProjects}
-            onSkip={handleSkip}
+            onSkip={isEditMode ? undefined : handleSkip}
             isLoading={isSaving}
             canSubmit={projects.length > 0}
+            submitLabel={isEditMode ? "Save Projects" : undefined}
+            submittingLabel={isEditMode ? "Saving projects..." : undefined}
           />
         </ScrollView>
       </KeyboardAvoidingView>

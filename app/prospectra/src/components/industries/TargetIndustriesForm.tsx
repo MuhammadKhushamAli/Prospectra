@@ -20,6 +20,8 @@ export default function TargetIndustriesForm({
   initialIndustries = [],
   onSubmit,
   isLoading = false,
+  submitLabel,
+  submittingLabel,
 }: TargetIndustriesFormProps) {
   const colors = useTheme();
   const [selectedIndustries, setSelectedIndustries] =
@@ -368,8 +370,8 @@ export default function TargetIndustriesForm({
         <Button
           label={
             isLoading
-              ? targetIndustriesCopy.actions.submitting
-              : targetIndustriesCopy.actions.submit
+              ? (submittingLabel ?? targetIndustriesCopy.actions.submitting)
+              : (submitLabel ?? targetIndustriesCopy.actions.submit)
           }
           onPress={handleSubmit}
           disabled={isLoading}

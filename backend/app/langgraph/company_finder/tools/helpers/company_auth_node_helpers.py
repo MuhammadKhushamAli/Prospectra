@@ -47,14 +47,19 @@ def log_company_auth_result(domain: str, score_obj: Any) -> None:
 def count_qualified_authenticated_companies(
     company_auth_scores: Dict[str, Any],
     target_industries: List[str],
+    target_country: Optional[str] = None,
 ) -> int:
     """Count primary qualified companies, falling back to best-aligned eligible companies when primary count is 0."""
     primary_count = 0
     fallback_count = 0
     for score_obj in company_auth_scores.values():
-        if not score_obj or not is_eligible_operating_company(score_obj):
+        if not score_obj or not is_eligible_operating_company(score_obj, target_country=target_country):
             continue
-        if score_obj.score >= MIN_AUTH_SCORE and passes_buyer_criteria(score_obj, target_industries):
+        if score_obj.score >= MIN_AUTH_SCORE and passes_buyer_criteria(
+            score_obj,
+            target_industries,
+            target_country=target_country,
+        ):
             primary_count += 1
         elif score_obj.score >= MIN_FALLBACK_AUTH_SCORE:
             fallback_count += 1

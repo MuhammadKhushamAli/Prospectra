@@ -5,7 +5,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { Code2, RefreshCw } from "lucide-react-native";
+import { ArrowLeft, Code2, RefreshCw } from "lucide-react-native";
 
 import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
@@ -16,11 +16,37 @@ export default function ProjectsHeader({
   githubUsername,
   onRefreshFromGithub,
   isRefreshing = false,
+  isEditMode = false,
+  onBack,
 }: ProjectsHeaderProps) {
   const colors = useTheme();
 
   return (
     <View style={styles.header}>
+      {isEditMode && onBack ? (
+        <View style={styles.editTopRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to Home"
+            onPress={onBack}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.backBtn,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <ArrowLeft size={16} color={colors.text} strokeWidth={1.8} />
+          </Pressable>
+          <Text style={[styles.editTopLabel, { color: colors.text }]}>
+            Edit Projects
+          </Text>
+        </View>
+      ) : null}
+
       <View style={styles.titleRow}>
         <Text style={[styles.title, { color: colors.text }]}>
           Showcase Your Projects
@@ -84,6 +110,25 @@ const styles = StyleSheet.create({
   header: {
     gap: tokens.spacing.xs,
     marginBottom: tokens.spacing.lg,
+  },
+  editTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    marginBottom: tokens.spacing.sm,
+  },
+  backBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: tokens.radius.sm,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  editTopLabel: {
+    fontFamily: "DMSansSemiBold",
+    fontSize: tokens.fontSize.md,
+    letterSpacing: -0.3,
   },
   titleRow: {
     flexDirection: "row",

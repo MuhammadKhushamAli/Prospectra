@@ -126,10 +126,15 @@ class UserContextSummary(DictCompatibleDataclass):
     linkedin_url: Optional[str] = None
     skills: List[str] = field(default_factory=list)
     target_industries: List[str] = field(default_factory=list)
+    target_country: Optional[str] = None
 
     @classmethod
     def from_user_context(cls, user_context: UserContext) -> UserContextSummary:
         """Build a UserContextSummary from a UserContext instance."""
+        raw_country = getattr(user_context, "selected_country", None)
+        target_country = (
+            str(raw_country).strip() if isinstance(raw_country, str) and raw_country.strip() else None
+        )
         return cls(
             full_name=user_context.full_name,
             email=user_context.email,
@@ -140,15 +145,19 @@ class UserContextSummary(DictCompatibleDataclass):
             linkedin_url=user_context.linkedin_url,
             skills=extract_skill_names(user_context),
             target_industries=extract_target_industries_list(user_context),
+            target_country=target_country,
         )
 
     def to_auth_prompt_dict(self) -> Dict[str, Any]:
         """Return compact user summary dictionary for company authentication prompts."""
-        return {
+        payload: Dict[str, Any] = {
             "user_name": self.full_name,
             "user_skills": self.skills,
             "target_industries": self.target_industries,
         }
+        if self.target_country:
+            payload["target_country"] = self.target_country
+        return payload
 
 
 @dataclass(slots=True)

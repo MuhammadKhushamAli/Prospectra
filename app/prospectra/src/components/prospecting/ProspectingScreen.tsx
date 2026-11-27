@@ -35,6 +35,12 @@ import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
 import { checkUserOnboardingStatus } from "../../services/onboardingService";
 import {
+  getCachedCountries,
+  getCountries,
+  type CountryOption,
+} from "../../services/countriesService";
+import { updateUserSelectedCountry } from "../../services/profileService";
+import {
   ensureMobileNotificationPermissions,
   fetchProspectingData,
   fetchJobStatus,
@@ -63,9 +69,9 @@ import { EmailCard } from "./EmailCard";
 import { ProspectingKpiStrip } from "./ProspectingKpiStrip";
 import { CompanyFilterBar } from "./CompanyFilterBar";
 import { EmailFilterBar } from "./EmailFilterBar";
+import { CountrySelectField } from "./CountrySelectField";
 import NotificationBanner from "../ui/NotificationBanner";
 import type { NotificationVariant } from "../../types/ui";
-import PLoader from "../ui/PLoader";
 
 export default function ProspectingScreen() {
   const colors = useTheme();
@@ -106,6 +112,15 @@ export default function ProspectingScreen() {
 
   const [companies, setCompanies] = useState<CompanyProspect[]>([]);
   const [emails, setEmails] = useState<EmailProspect[]>([]);
+  const [countries, setCountries] = useState<CountryOption[]>(() =>
+    getCachedCountries(),
+  );
+  const [isLoadingCountries, setIsLoadingCountries] = useState<boolean>(
+    () => getCachedCountries().length === 0,
+  );
+  const [countriesError, setCountriesError] = useState<string | null>(null);
+  const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
+  const [isSavingCountry, setIsSavingCountry] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isFindingCompanies, setIsFindingCompanies] = useState(false);
@@ -127,7 +142,7 @@ export default function ProspectingScreen() {
       setNotification({ variant, message });
       notificationTimerRef.current = setTimeout(() => {
         setNotification(null);
-      }, 4500);
+      }, 60_000);
     },
     [],
   );
@@ -157,6 +172,36 @@ export default function ProspectingScreen() {
     return companies.find((c) => c.id === companyId) || null;
   };
 
+  const loadCountries = useCallback(async (forceRefresh = false) => {
+    if (!forceRefresh) {
+      const cached = getCachedCountries();
+      if (cached.length > 0) {
+        setCountries(cached);
+        setIsLoadingCountries(false);
+        setCountriesError(null);
+        return;
+      }
+    }
+
+    setIsLoadingCountries(true);
+    setCountriesError(null);
+    try {
+      const list = await getCountries({ forceRefresh });
+      setCountries(list);
+    } catch (err: any) {
+      setCountriesError(
+        err?.message ||
+          "Failed to load countries. Please check your internet connection.",
+      );
+    } finally {
+      setIsLoadingCountries(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCountries(false);
+  }, [loadCountries]);
+
   const loadData = useCallback(async () => {
     try {
       const data = await fetchProspectingData(targetMemberId);
@@ -173,11 +218,45 @@ export default function ProspectingScreen() {
       setOrgDomain(data.orgDomain || null);
       setOrgId(data.orgId);
       setCurrentUserId(data.currentUserId);
+      setSelectedCountry(data.selectedCountry ?? null);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
     }
   }, [targetMemberId]);
+
+  const handleSelectCountry = useCallback(
+    async (country: CountryOption) => {
+      if (isSavingCountry) return;
+      const nextName = country.name.trim();
+      if (!nextName) return;
+      if (selectedCountry?.trim().toLowerCase() === nextName.toLowerCase()) {
+        return;
+      }
+
+      const previousCountry = selectedCountry;
+      setSelectedCountry(nextName);
+      setIsSavingCountry(true);
+
+      try {
+        const saved = await updateUserSelectedCountry(nextName, orgId);
+        setSelectedCountry(saved);
+        pushAppNotification(
+          "success",
+          `Target country updated to ${saved || nextName}. Only companies in ${saved || nextName} will be searched.`,
+        );
+      } catch (err: any) {
+        setSelectedCountry(previousCountry);
+        pushAppNotification(
+          "error",
+          err?.message || "Failed to save selected country to your profile.",
+        );
+      } finally {
+        setIsSavingCountry(false);
+      }
+    },
+    [isSavingCountry, orgId, pushAppNotification, selectedCountry],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -510,6 +589,20 @@ export default function ProspectingScreen() {
 
   const handleInitiateCompanyFinder = async () => {
     if (isFindingCompanies) return;
+    if (isSavingCountry) {
+      pushAppNotification(
+        "error",
+        "Saving your selected country. Please wait a moment and try again.",
+      );
+      return;
+    }
+    if (!selectedCountry?.trim()) {
+      pushAppNotification(
+        "error",
+        "Please select a target country before searching for companies.",
+      );
+      return;
+    }
     try {
       const status = await checkUserOnboardingStatus();
       if (status.targetRoute !== "/home") {
@@ -1361,10 +1454,26 @@ export default function ProspectingScreen() {
           </ScrollView>
         </View>
 
+        {/* Target Country Selector (persisted in user_profiles; backend queries DB directly) */}
+        {activeTab === "companies" && !targetMemberName ? (
+          <View style={styles.countrySelectContainer}>
+            <CountrySelectField
+              countries={countries}
+              selectedCountry={selectedCountry}
+              isLoadingCountries={isLoadingCountries}
+              isSaving={isSavingCountry}
+              countriesError={countriesError}
+              disabled={isFindingCompanies}
+              onSelectCountry={handleSelectCountry}
+              onRetryFetchCountries={() => void loadCountries(true)}
+            />
+          </View>
+        ) : null}
+
         {/* Main List Content */}
         {isLoading ? (
           <View style={styles.centerContainer}>
-            <PLoader isLoading={true} fullScreen={false} />
+            <ActivityIndicator size="large" color={colors.primary} />
           </View>
         ) : activeTab === "companies" ? (
           <FlatList
@@ -1416,7 +1525,9 @@ export default function ProspectingScreen() {
                   {searchError
                     ? searchError
                     : companies.length === 0
-                      ? "Your prospect pipeline is currently empty. Initiate company search to discover and verify target companies."
+                      ? selectedCountry
+                        ? `Your prospect pipeline is currently empty. Initiate company search to discover and verify companies in ${selectedCountry}.`
+                        : "Select a target country above, then initiate company search to discover and verify target companies."
                       : userRole === "founder"
                         ? `No organization companies match the selected "${companyFilter}" filter.`
                         : `No assigned companies match the "${companyFilter}" filter.`}
@@ -1944,6 +2055,10 @@ const styles = StyleSheet.create({
   },
   filterBarContainer: {
     paddingVertical: tokens.spacing.sm + 2,
+  },
+  countrySelectContainer: {
+    paddingHorizontal: tokens.spacing.lg,
+    paddingBottom: tokens.spacing.sm + 2,
   },
   filterScrollContent: {
     paddingHorizontal: tokens.spacing.lg,
