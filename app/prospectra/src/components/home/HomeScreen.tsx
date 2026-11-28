@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -7,6 +10,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
+import { LogOut, Sparkles } from "lucide-react-native";
 import { Gesture } from "react-native-gesture-handler";
 import Animated, {
   cancelAnimation,
@@ -48,6 +52,8 @@ export default function HomeScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isNavigating, setIsNavigating] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Track whether profile was previously incomplete so returning from profile-setup flips 3D
   const wasIncompleteRef = useRef<boolean | null>(null);
@@ -60,13 +66,13 @@ export default function HomeScreen() {
   // 0deg = Front face visible, 180deg = Back face visible
   const flipRotation = useSharedValue(0);
 
-  const startIdleLeftSwipeAnimation = useCallback(() => {
+  const startIdleRightSwipeAnimation = useCallback(() => {
     idleSwipeX.value = 0;
     idleSwipeX.value = withRepeat(
       withSequence(
         withDelay(
           1100,
-          withTiming(-22, {
+          withTiming(22, {
             duration: 500,
             easing: Easing.out(Easing.cubic),
           }),
@@ -84,8 +90,14 @@ export default function HomeScreen() {
   }, [idleSwipeX]);
 
   useEffect(() => {
-    if (!isLoading && !isNavigating && !isEditModalOpen) {
-      startIdleLeftSwipeAnimation();
+    if (
+      !isLoading &&
+      !isNavigating &&
+      !isEditModalOpen &&
+      !isLogoutModalOpen &&
+      !isLoggingOut
+    ) {
+      startIdleRightSwipeAnimation();
     } else {
       cancelAnimation(idleSwipeX);
     }
@@ -96,8 +108,10 @@ export default function HomeScreen() {
     isLoading,
     isNavigating,
     isEditModalOpen,
+    isLogoutModalOpen,
+    isLoggingOut,
     idleSwipeX,
-    startIdleLeftSwipeAnimation,
+    startIdleRightSwipeAnimation,
   ]);
 
   const complete =
@@ -127,19 +141,54 @@ export default function HomeScreen() {
     void handleStartProspecting();
   }, [handleStartProspecting]);
 
+  const snapCardBackToCenter = useCallback(() => {
+    translateX.value = withSpring(0, {
+      damping: 18,
+      stiffness: 180,
+      mass: 0.9,
+    });
+    cardOpacity.value = withSpring(1);
+  }, [cardOpacity, translateX]);
+
+  const promptLogoutFromSwipe = useCallback(() => {
+    setIsLogoutModalOpen(true);
+  }, []);
+
+  const handleCancelLogout = useCallback(() => {
+    if (isLoggingOut) return;
+    setIsLogoutModalOpen(false);
+    snapCardBackToCenter();
+  }, [isLoggingOut, snapCardBackToCenter]);
+
+  const handleConfirmLogout = useCallback(async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await getSupabaseClient().auth.signOut();
+    } catch {
+      // Proceed to /auth even if remote sign-out fails
+    } finally {
+      setIsLogoutModalOpen(false);
+      setIsLoggingOut(false);
+      router.replace("/auth");
+    }
+  }, [isLoggingOut]);
+
   useFocusEffect(
     useCallback(() => {
       let isMounted = true;
       let realtimeChannel: ReturnType<ReturnType<typeof getSupabaseClient>["channel"]> | null = null;
       const supabase = getSupabaseClient();
 
-      // Immediately reset navigation state, swipe position, opacity & restart subtle left-swipe hint when returning to Home
+      // Immediately reset navigation state, swipe position, opacity & restart subtle right-swipe hint when returning to Home
       isNavigatingRef.current = false;
       setIsNavigating(false);
       setIsEditModalOpen(false);
+      setIsLogoutModalOpen(false);
+      setIsLoggingOut(false);
       translateX.value = 0;
       cardOpacity.value = 1;
-      startIdleLeftSwipeAnimation();
+      startIdleRightSwipeAnimation();
 
       async function loadData(isBackgroundSync = false) {
         try {
@@ -267,14 +316,20 @@ export default function HomeScreen() {
           realtimeChannel = null;
         }
       };
-    }, [cardOpacity, flipRotation, startIdleLeftSwipeAnimation, translateX]),
+    }, [cardOpacity, flipRotation, startIdleRightSwipeAnimation, translateX]),
   );
 
   // Swipe threshold (~120px or ~35% of screen width)
   const swipeThreshold = Math.min(120, Math.round(screenWidth * 0.35));
 
   const panGesture = Gesture.Pan()
-    .enabled(!isLoading && !isNavigating && !isEditModalOpen)
+    .enabled(
+      !isLoading &&
+        !isNavigating &&
+        !isEditModalOpen &&
+        !isLogoutModalOpen &&
+        !isLoggingOut,
+    )
     .activeOffsetX([-10, 10])
     .onBegin(() => {
       "worklet";
@@ -293,9 +348,9 @@ export default function HomeScreen() {
     })
     .onEnd((event) => {
       "worklet";
-      if (Math.abs(event.translationX) >= swipeThreshold) {
-        const direction = event.translationX >= 0 ? 1 : -1;
-        translateX.value = withTiming(direction * screenWidth * 1.15, {
+      if (event.translationX >= swipeThreshold) {
+        // Swipe right -> proceed to prospecting / onboarding
+        translateX.value = withTiming(screenWidth * 1.15, {
           duration: 250,
           easing: Easing.out(Easing.cubic),
         });
@@ -304,6 +359,15 @@ export default function HomeScreen() {
             scheduleOnRN(navigateFromCard);
           }
         });
+      } else if (event.translationX <= -swipeThreshold) {
+        // Swipe left -> confirm logout (snap back cleanly if user cancels)
+        translateX.value = withSpring(0, {
+          damping: 18,
+          stiffness: 180,
+          mass: 0.9,
+        });
+        cardOpacity.value = withSpring(1);
+        scheduleOnRN(promptLogoutFromSwipe);
       } else {
         translateX.value = withSpring(0, {
           damping: 18,
@@ -311,7 +375,7 @@ export default function HomeScreen() {
           mass: 0.9,
         });
         cardOpacity.value = withSpring(1);
-        scheduleOnRN(startIdleLeftSwipeAnimation);
+        scheduleOnRN(startIdleRightSwipeAnimation);
       }
     });
 
@@ -375,8 +439,28 @@ export default function HomeScreen() {
   const hintAnimatedStyle = useAnimatedStyle(() => {
     const opacity = interpolate(
       Math.abs(translateX.value),
-      [0, swipeThreshold * 0.7],
+      [0, swipeThreshold * 0.55],
       [1, 0],
+      Extrapolation.CLAMP,
+    );
+    return { opacity };
+  });
+
+  const logoutSwipeIndicatorStyle = useAnimatedStyle(() => {
+    const opacity = interpolate(
+      translateX.value,
+      [-swipeThreshold, -24, 0],
+      [1, 0.25, 0],
+      Extrapolation.CLAMP,
+    );
+    return { opacity };
+  });
+
+  const prospectSwipeIndicatorStyle = useAnimatedStyle(() => {
+    const opacity = interpolate(
+      translateX.value,
+      [0, 24, swipeThreshold],
+      [0, 0.25, 1],
       Extrapolation.CLAMP,
     );
     return { opacity };
@@ -413,14 +497,52 @@ export default function HomeScreen() {
           colors={colors}
         />
 
-        {/* Swipe Hint Text (fades out as user drags) */}
-        <Animated.View style={[styles.hintWrap, hintAnimatedStyle]}>
-          <Text style={[styles.hintText, { color: colors.textSecondary }]}>
-            {complete
-              ? "Swipe to prospect ›››"
-              : "Swipe to complete profile ›››"}
-          </Text>
-        </Animated.View>
+        {/* Swipe Hint & Directional Drag Feedback */}
+        <View style={styles.hintSlot}>
+          <Animated.View style={[styles.hintWrap, hintAnimatedStyle]}>
+            <Text style={[styles.hintText, { color: colors.textSecondary }]}>
+              {complete
+                ? "‹‹‹ Swipe left to logout  •  Swipe right to prospect ›››"
+                : "‹‹‹ Swipe left to logout  •  Swipe right to setup ›››"}
+            </Text>
+          </Animated.View>
+
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.dragPillOverlay,
+              styles.dragPill,
+              {
+                backgroundColor: colors.errorSoft,
+                borderColor: colors.errorBorder,
+              },
+              logoutSwipeIndicatorStyle,
+            ]}
+          >
+            <LogOut size={14} color={colors.error} strokeWidth={1.85} />
+            <Text style={[styles.dragPillText, { color: colors.error }]}>
+              Release to log out
+            </Text>
+          </Animated.View>
+
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.dragPillOverlay,
+              styles.dragPill,
+              {
+                backgroundColor: colors.primarySoft,
+                borderColor: colors.primaryBorder,
+              },
+              prospectSwipeIndicatorStyle,
+            ]}
+          >
+            <Sparkles size={14} color={colors.primary} strokeWidth={1.85} />
+            <Text style={[styles.dragPillText, { color: colors.primary }]}>
+              {complete ? "Release to prospect" : "Release to complete profile"}
+            </Text>
+          </Animated.View>
+        </View>
 
         {isFounder && (
           <TeamManagementButton
@@ -448,6 +570,98 @@ export default function HomeScreen() {
           } as any);
         }}
       />
+
+      {/* Swipe-Left Logout Confirmation Modal */}
+      <Modal
+        visible={isLogoutModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCancelLogout}
+      >
+        <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Cancel logout"
+            style={styles.modalBackdrop}
+            onPress={handleCancelLogout}
+          />
+          <View
+            style={[
+              styles.logoutDialog,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.logoutIconCircle,
+                {
+                  backgroundColor: colors.errorSoft,
+                  borderColor: colors.errorBorder,
+                },
+              ]}
+            >
+              <LogOut size={20} color={colors.error} strokeWidth={1.85} />
+            </View>
+            <Text style={[styles.logoutTitle, { color: colors.text }]}>
+              Log Out?
+            </Text>
+            <Text
+              style={[styles.logoutSubtitle, { color: colors.textSecondary }]}
+            >
+              Are you sure you want to sign out of your Prospectra account?
+            </Text>
+
+            <View style={styles.logoutActionsRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+                disabled={isLoggingOut}
+                onPress={handleCancelLogout}
+                style={({ pressed }) => [
+                  styles.logoutCancelBtn,
+                  {
+                    backgroundColor: colors.surfaceElevated,
+                    borderColor: colors.border,
+                    opacity: pressed || isLoggingOut ? 0.7 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.logoutBtnText, { color: colors.text }]}>
+                  Cancel
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Confirm Log Out"
+                disabled={isLoggingOut}
+                onPress={() => void handleConfirmLogout()}
+                style={({ pressed }) => [
+                  styles.logoutConfirmBtn,
+                  {
+                    backgroundColor: colors.error,
+                    opacity: pressed || isLoggingOut ? 0.75 : 1,
+                  },
+                ]}
+              >
+                {isLoggingOut ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <LogOut size={14} color="#FFFFFF" strokeWidth={1.85} />
+                    <Text style={[styles.logoutBtnText, { color: "#FFFFFF" }]}>
+                      Log Out
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -467,14 +681,109 @@ const styles = StyleSheet.create({
     paddingVertical: tokens.spacing.lg,
     gap: tokens.spacing.lg,
   },
+  hintSlot: {
+    width: "100%",
+    minHeight: 34,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
   hintWrap: {
     alignItems: "center",
     justifyContent: "center",
   },
   hintText: {
     fontFamily: "DMSansMedium",
+    fontSize: tokens.fontSize.xs,
+    letterSpacing: 0.3,
+    lineHeight: 18,
+    textAlign: "center",
+  },
+  dragPillOverlay: {
+    position: "absolute",
+  },
+  dragPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: 6,
+    borderRadius: tokens.radius.full,
+    borderWidth: 1,
+  },
+  dragPillText: {
+    fontFamily: "DMSansSemiBold",
+    fontSize: tokens.fontSize.xs,
+    lineHeight: 16,
+  },
+  modalOverlay: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: tokens.spacing.lg,
+  },
+  modalBackdrop: {
+    ...StyleSheet.absoluteFill,
+  },
+  logoutDialog: {
+    width: "100%",
+    maxWidth: 360,
+    borderRadius: tokens.radius.xl,
+    borderWidth: 1,
+    padding: tokens.spacing.lg,
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    ...tokens.shadow.lg,
+  },
+  logoutIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: tokens.radius.full,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: tokens.spacing.xs,
+  },
+  logoutTitle: {
+    fontFamily: "DMSansSemiBold",
+    fontSize: tokens.fontSize.lg,
+    lineHeight: 24,
+    textAlign: "center",
+  },
+  logoutSubtitle: {
+    fontFamily: "DMSans",
     fontSize: tokens.fontSize.sm,
-    letterSpacing: 0.4,
+    lineHeight: 20,
+    textAlign: "center",
+    marginBottom: tokens.spacing.sm,
+  },
+  logoutActionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
+    width: "100%",
+    marginTop: tokens.spacing.xs,
+  },
+  logoutCancelBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: tokens.radius.md,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  logoutConfirmBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: tokens.radius.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  logoutBtnText: {
+    fontFamily: "DMSansSemiBold",
+    fontSize: tokens.fontSize.sm,
     lineHeight: 20,
   },
 });

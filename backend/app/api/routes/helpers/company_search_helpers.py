@@ -25,6 +25,7 @@ from app.utils.constants.prospecting_constants import (
     DEFAULT_PENDING_THRESHOLD,
     MAX_SEARCH_ATTEMPTS,
     MAX_STALLED_RUNS,
+    PENDING_STATUS,
     PENDING_STATUSES,
 )
 from app.utils.helpers.db_status_helpers import revert_company_status_to_pending

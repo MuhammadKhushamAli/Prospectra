@@ -869,11 +869,7 @@ export default function ProspectingScreen() {
   ) => {
     if (processingCompanyId === company.id) return;
 
-    // Immutability guard: once accepted or rejected, status cannot be changed again
-    if (company.status === "rejected") {
-      pushAppNotification("error", `${company.name} is rejected and cannot be accepted.`);
-      return;
-    }
+    // Guard: once accepted, status cannot be accepted again (rejected companies CAN be accepted)
     const acceptedStatuses = ["approved", "email_drafted", "pending_send_approval", "sent", "replied"];
     if (acceptedStatuses.includes(company.status)) {
       pushAppNotification("error", `${company.name} has already been accepted.`);
@@ -1595,89 +1591,106 @@ export default function ProspectingScreen() {
                   />
                 </View>
                 <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                  {searchError ? "Company Search Interrupted" : "No Companies Found"}
+                  {companyFilter === "pending" && searchError
+                    ? "Company Search Interrupted"
+                    : companyFilter === "approved"
+                      ? "No Accepted Companies"
+                      : companyFilter === "rejected"
+                        ? "No Rejected Companies"
+                        : "No Companies Found"}
                 </Text>
                 <Text
                   style={[
                     styles.emptySubtitle,
-                    { color: searchError ? colors.error : colors.textSecondary },
-                  ]}
-                >
-                  {searchError
-                    ? searchError
-                    : companies.length === 0
-                      ? selectedCountry
-                        ? `Your prospect pipeline is currently empty. Initiate company search to discover and verify companies in ${selectedCountry}.`
-                        : "Select a target country above, then initiate company search to discover and verify target companies."
-                      : userRole === "founder"
-                        ? `No organization companies match the selected "${companyFilter}" filter.`
-                        : `No assigned companies match the "${companyFilter}" filter.`}
-                </Text>
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={searchError ? "Try Again" : "Initiate Company Finder"}
-                  disabled={isFindingCompanies}
-                  onPress={handleInitiateCompanyFinder}
-                  style={({ pressed }) => [
-                    styles.initiateFinderBtn,
                     {
-                      backgroundColor: isFindingCompanies
-                        ? colors.surfaceElevated
-                        : colors.primary,
-                      borderColor: isFindingCompanies
-                        ? colors.border
-                        : colors.primary,
-                      opacity: isFindingCompanies ? 0.65 : pressed ? 0.85 : 1,
+                      color:
+                        companyFilter === "pending" && searchError
+                          ? colors.error
+                          : colors.textSecondary,
                     },
                   ]}
                 >
-                  {isFindingCompanies ? (
-                    <>
-                      <ActivityIndicator size="small" color={colors.primary} />
-                      <Text
-                        style={[
-                          styles.initiateFinderBtnText,
-                          { color: colors.textSecondary },
-                        ]}
-                      >
-                        Searching for Prospects...
-                      </Text>
-                    </>
-                  ) : searchError ? (
-                    <>
-                      <RefreshCw
-                        size={15}
-                        color={colors.onPrimary}
-                        strokeWidth={1.75}
-                      />
-                      <Text
-                        style={[
-                          styles.initiateFinderBtnText,
-                          { color: colors.onPrimary },
-                        ]}
-                      >
-                        Try Again
-                      </Text>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles
-                        size={15}
-                        color={colors.onPrimary}
-                        strokeWidth={1.75}
-                      />
-                      <Text
-                        style={[
-                          styles.initiateFinderBtnText,
-                          { color: colors.onPrimary },
-                        ]}
-                      >
-                        Fetch Companies
-                      </Text>
-                    </>
-                  )}
-                </Pressable>
+                  {companyFilter === "approved"
+                    ? "Companies you accept from the Pending tab will appear here."
+                    : companyFilter === "rejected"
+                      ? "Companies you reject will appear here."
+                      : searchError
+                        ? searchError
+                        : companies.length === 0
+                          ? selectedCountry
+                            ? `Your prospect pipeline is currently empty. Initiate company search to discover and verify companies in ${selectedCountry}.`
+                            : "Select a target country above, then initiate company search to discover and verify target companies."
+                          : userRole === "founder"
+                            ? `No organization companies match the selected "${companyFilter}" filter.`
+                            : `No assigned companies match the "${companyFilter}" filter.`}
+                </Text>
+
+                {companyFilter === "pending" ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={searchError ? "Try Again" : "Initiate Company Finder"}
+                    disabled={isFindingCompanies}
+                    onPress={handleInitiateCompanyFinder}
+                    style={({ pressed }) => [
+                      styles.initiateFinderBtn,
+                      {
+                        backgroundColor: isFindingCompanies
+                          ? colors.surfaceElevated
+                          : colors.primary,
+                        borderColor: isFindingCompanies
+                          ? colors.border
+                          : colors.primary,
+                        opacity: isFindingCompanies ? 0.65 : pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    {isFindingCompanies ? (
+                      <>
+                        <ActivityIndicator size="small" color={colors.primary} />
+                        <Text
+                          style={[
+                            styles.initiateFinderBtnText,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          Searching for Prospects...
+                        </Text>
+                      </>
+                    ) : searchError ? (
+                      <>
+                        <RefreshCw
+                          size={15}
+                          color={colors.onPrimary}
+                          strokeWidth={1.75}
+                        />
+                        <Text
+                          style={[
+                            styles.initiateFinderBtnText,
+                            { color: colors.onPrimary },
+                          ]}
+                        >
+                          Try Again
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles
+                          size={15}
+                          color={colors.onPrimary}
+                          strokeWidth={1.75}
+                        />
+                        <Text
+                          style={[
+                            styles.initiateFinderBtnText,
+                            { color: colors.onPrimary },
+                          ]}
+                        >
+                          Fetch Companies
+                        </Text>
+                      </>
+                    )}
+                  </Pressable>
+                ) : null}
               </View>
             }
           />

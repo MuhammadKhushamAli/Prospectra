@@ -44,12 +44,17 @@ async def precheck_company_and_email_for_writer(
 
         email_res = (
             await supabase.table(EMAILS_TABLE)
-            .select("id")
+            .select("id, status")
             .eq("company_id", target_company_id)
-            .limit(1)
+            .limit(10)
             .execute()
         )
-        if email_res and email_res.data and len(email_res.data) > 0:
+        active_emails = [
+            row
+            for row in (email_res.data or [])
+            if str(row.get("status") or "").strip().lower() != "rejected"
+        ]
+        if active_emails:
             logger.warning(f"[ARQ WORKER] Email already generated for company {target_company_id}. Aborting email writer task.")
             return await mark_job_done_and_notify(
                 job_id=job_id,

@@ -75,6 +75,10 @@ export default function CompanyDetailModal({
     company.status === "pending_review" ||
     company.status === "discovered" ||
     company.status === "enriched";
+  const isRejected = company.status === "rejected";
+  const canShowDecisionCard =
+    (isPending && Boolean(onAcceptCompany || onRejectCompany)) ||
+    (isRejected && Boolean(onAcceptCompany));
 
   const handleAccept = async () => {
     if (!onAcceptCompany || isAccepting || isRejecting) return;
@@ -382,8 +386,8 @@ export default function CompanyDetailModal({
               </View>
             ) : null}
 
-            {/* Review Decision: Accept or Reject */}
-            {isPending && (onAcceptCompany || onRejectCompany) ? (
+            {/* Review Decision: Accept or Reject (Rejected companies can still be accepted) */}
+            {canShowDecisionCard ? (
               <View
                 style={[
                   styles.card,
@@ -412,7 +416,7 @@ export default function CompanyDetailModal({
                   </View>
                   <View style={styles.decisionHeaderTextWrap}>
                     <Text style={[styles.decisionTitle, { color: colors.text }]}>
-                      Review Decision
+                      {isRejected ? "Reconsider Prospect" : "Review Decision"}
                     </Text>
                     <Text
                       style={[
@@ -420,8 +424,9 @@ export default function CompanyDetailModal({
                         { color: colors.textSecondary },
                       ]}
                     >
-                      Accepting approves this prospect and unlocks AI outreach
-                      drafting.
+                      {isRejected
+                        ? "This company was rejected. Accept it to move to Approved and generate an AI outreach draft."
+                        : "Accepting approves this prospect and unlocks AI outreach drafting."}
                     </Text>
                   </View>
                 </View>
@@ -538,7 +543,7 @@ export default function CompanyDetailModal({
                     </Pressable>
                   ) : null}
 
-                  {onRejectCompany ? (
+                  {isPending && onRejectCompany ? (
                     <Pressable
                       accessibilityRole="button"
                       onPress={handleReject}

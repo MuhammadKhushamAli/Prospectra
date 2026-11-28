@@ -122,7 +122,11 @@ async def update_company_status(body: UpdateCompanyStatusRequest):
     company = await fetch_company_for_org(supabase, body.company_id, body.org_id)
     current_status = str(company.get("status") or "").strip().lower()
 
-    if current_status not in PENDING_STATUSES:
+    can_transition = (
+        current_status in PENDING_STATUSES
+        or (requested_status == "approved" and current_status == "rejected")
+    )
+    if not can_transition:
         raise HTTPException(
             status_code=400,
             detail=f"status already assigned: company '{company.get('name', body.company_id)}' is currently '{current_status}'.",
