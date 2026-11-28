@@ -731,19 +731,24 @@ export default function EmailDetailModal({
                       },
                     ]}
                   >
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        marginBottom: 4,
-                      }}
-                    >
-                      <Text style={[styles.replyFromText, { color: colors.text, marginBottom: 0 }]}>
+                    <View style={styles.replyMetaHeaderRow}>
+                      <Text
+                        style={[
+                          styles.replyFromText,
+                          { color: colors.text, marginBottom: 0 },
+                        ]}
+                      >
                         From: <Text style={{ fontWeight: "600" }}>{replyItem.sender}</Text>
                       </Text>
                       {replyItem.date ? (
-                        <Text style={[styles.dateText, { color: colors.success }]}>
+                        <Text
+                          style={[
+                            styles.dateText,
+                            styles.replyDateText,
+                            { color: colors.success },
+                          ]}
+                          numberOfLines={1}
+                        >
                           {new Date(replyItem.date).toLocaleDateString(undefined, {
                             month: "short",
                             day: "numeric",
@@ -1675,6 +1680,7 @@ const styles = StyleSheet.create({
     borderRadius: tokens.radius.lg,
     borderWidth: 1,
     gap: tokens.spacing.sm,
+    overflow: "hidden",
   },
   cardHeader: {
     flexDirection: "row",
@@ -1687,6 +1693,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.xs + 2,
     flex: 1,
+    minWidth: 0,
     flexShrink: 1,
   },
   cardSectionTitle: {
@@ -2009,23 +2016,46 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     marginTop: 1,
   },
+  replyMetaHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: tokens.spacing.sm,
+    marginBottom: 4,
+    width: "100%",
+  },
   replyFromText: {
+    flex: 1,
+    minWidth: 0,
+    flexShrink: 1,
     fontFamily: "DMSansRegular",
     fontSize: tokens.fontSize.xs,
+    lineHeight: 17,
     marginBottom: 2,
   },
+  replyDateText: {
+    flexShrink: 0,
+    textAlign: "right",
+  },
   replySubjectText: {
+    width: "100%",
+    flexShrink: 1,
     fontFamily: "DMSansRegular",
     fontSize: tokens.fontSize.xs,
+    lineHeight: 17,
     marginBottom: tokens.spacing.xs,
   },
   replySnippetBox: {
+    width: "100%",
     padding: tokens.spacing.sm,
     borderRadius: tokens.radius.sm,
     borderWidth: 1,
     marginTop: 2,
+    overflow: "hidden",
   },
   replySnippetText: {
+    width: "100%",
+    flexShrink: 1,
     fontFamily: "DMSansItalic",
     fontSize: tokens.fontSize.xs,
     lineHeight: 18,

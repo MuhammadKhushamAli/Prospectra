@@ -1683,8 +1683,9 @@ const styles = StyleSheet.create({
   },
   attributeItem: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "space-between",
+    gap: tokens.spacing.md,
     paddingVertical: tokens.spacing.sm,
     borderBottomWidth: 1,
   },
@@ -1692,6 +1693,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.xs + 2,
+    flexShrink: 0,
   },
   attributeLabel: {
     fontFamily: "DMSans",
@@ -1699,9 +1701,13 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   attributeValue: {
+    flex: 1,
+    minWidth: 0,
+    flexShrink: 1,
+    textAlign: "right",
     fontFamily: "DMSansMedium",
     fontSize: tokens.fontSize.xs,
-    lineHeight: 16,
+    lineHeight: 17,
   },
   contactList: {
     gap: tokens.spacing.xs + 2,

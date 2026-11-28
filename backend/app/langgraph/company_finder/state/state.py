@@ -24,6 +24,9 @@ class GraphState(TypedDict, total=False):
     # Iteration tracking & feedback
     search_feedback: str
     seen_domains: List[str]
+    executed_queries: List[str]
+    threshold: int
+    initial_pending: int
     search_attempts: int
     max_search_attempts: int
     same_prompt_retries: int

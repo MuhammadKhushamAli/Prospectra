@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from "react";
 import {
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -36,10 +35,8 @@ export const AdminScreen: React.FC = () => {
     approvals,
     myRequests,
     loading,
-    refreshing,
     actionInProgress,
     error,
-    refresh,
     inviteMember,
     changeRole,
     removeMember,
@@ -115,20 +112,11 @@ export const AdminScreen: React.FC = () => {
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <AdminHeader
         actor={actor}
-        onRefresh={refresh}
         onOpenInvite={() => setInviteModalVisible(true)}
-        isRefreshing={refreshing}
       />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={refresh}
-            tintColor={colors.primary}
-          />
-        }
       >
         {/* Error Notification */}
         {error && (
@@ -245,6 +233,7 @@ export const AdminScreen: React.FC = () => {
       <TeammateActivityModal
         visible={!!activityMember}
         member={activityMember}
+        orgId={actor?.org_id ?? null}
         initialTab={activityInitialTab}
         onClose={() => setActivityMember(null)}
         onOpenInProspecting={handleNavigateToProspecting}

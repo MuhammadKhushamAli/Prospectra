@@ -11,11 +11,13 @@ from app.services.helpers.reacher_helpers import (
     extract_reacher_fields,
 )
 from app.utils.constants.prospecting_constants import (
+    REACHER_ACCEPT_MX_ON_SMTP_TIMEOUT,
     REACHER_ACCEPT_RISKY_DEFAULT,
     REACHER_BASE_URL,
     REACHER_SECRET,
     REACHER_TIMEOUT,
 )
+from app.utils.helpers.domain_helpers import extract_registered_domain
 
 
 @dataclass
@@ -25,6 +27,8 @@ class ReacherResult:
     email: str
     is_reachable: str  # 'safe' | 'risky' | 'invalid' | 'unknown'
     is_catch_all: Optional[bool] = None
+    is_deliverable: Optional[bool] = None
+    can_connect_smtp: Optional[bool] = None
     is_role_account: Optional[bool] = None
     is_disposable: Optional[bool] = None
     accepts_mail: Optional[bool] = None
@@ -42,6 +46,15 @@ def is_acceptable_email(
     if result.is_reachable == "safe":
         return True
 
+    # Accept B2B role accounts (e.g. contact@, info@, sales@) when SMTP explicitly confirmed
+    # deliverability on a non-catch-all server (Reacher marks role accounts 'risky' even when deliverable).
+    if (
+        result.is_reachable == "risky"
+        and result.is_deliverable is True
+        and result.is_catch_all is False
+    ):
+        return True
+
     should_accept_risky = (
         accept_risky if accept_risky is not None else REACHER_ACCEPT_RISKY_DEFAULT
     )
@@ -51,10 +64,39 @@ def is_acceptable_email(
     return False
 
 
+def is_mx_fallback_acceptable(
+    result: ReacherResult,
+    *,
+    email_source: str,
+    company_domain: Optional[str],
+    allow_mx_fallback: Optional[bool] = None,
+) -> bool:
+    """Accept directly-scraped, same-domain, MX-valid emails when Reacher returns 'unknown' (SMTP timeout/block)."""
+    enabled = (
+        allow_mx_fallback
+        if allow_mx_fallback is not None
+        else REACHER_ACCEPT_MX_ON_SMTP_TIMEOUT
+    )
+    if not enabled:
+        return False
+    if result.is_reachable != "unknown":
+        return False
+    if result.accepts_mail is not True:
+        return False
+    if result.is_disposable is True:
+        return False
+    if (email_source or "").strip().lower() != "scraped":
+        return False
+    _, _, email_host = (result.email or "").strip().lower().rpartition("@")
+    email_dom = extract_registered_domain(email_host)
+    comp_dom = extract_registered_domain(company_domain or "")
+    return bool(email_dom and comp_dom and email_dom == comp_dom)
+
+
 @retry(
     stop=stop_after_attempt(2),
-    wait=wait_random_exponential(min=1, max=6),
-    retry=retry_if_exception_type((httpx.TransportError, httpx.TimeoutException)),
+    wait=wait_random_exponential(min=1, max=4),
+    retry=retry_if_exception_type((httpx.ConnectError, httpx.RemoteProtocolError)),
     reraise=True,
 )
 async def check_email_reacher(
@@ -93,6 +135,7 @@ async def check_reacher_health(client: httpx.AsyncClient) -> bool:
 
 
 __all__ = [
+    "REACHER_ACCEPT_MX_ON_SMTP_TIMEOUT",
     "REACHER_ACCEPT_RISKY_DEFAULT",
     "REACHER_BASE_URL",
     "REACHER_SECRET",
@@ -101,4 +144,5 @@ __all__ = [
     "check_email_reacher",
     "check_reacher_health",
     "is_acceptable_email",
+    "is_mx_fallback_acceptable",
 ]

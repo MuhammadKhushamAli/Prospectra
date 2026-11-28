@@ -6,14 +6,19 @@ export interface AdminRealtimeCallbacks {
   onInvitesChange?: () => void;
   onMembersChange?: () => void;
   onActivityChange?: () => void;
+  onCompaniesChange?: () => void;
+  onEmailsChange?: () => void;
   onAnyChange?: () => void;
+  onReconnect?: () => void;
 }
 
 /**
  * Subscribes to realtime Postgres changes for organization approvals,
- * invites, members, and activity events scoped to the given orgId.
+ * invites, members, user profiles, companies, emails, and activity events
+ * scoped to the given orgId.
  *
- * Uses a debounce timer to avoid rapid successive refetches.
+ * Uses a debounce timer to avoid rapid successive refetches and triggers
+ * automatic catch-up reconciliation on WebSocket reconnect.
  */
 export function subscribeToOrgAdminRealtime(
   orgId: string,
@@ -25,6 +30,8 @@ export function subscribeToOrgAdminRealtime(
 
   const supabase = getSupabaseClient();
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let hadDisconnect = false;
+
   const triggerDebounced = (specificCb?: () => void) => {
     if (debounceTimer) {
       clearTimeout(debounceTimer);
@@ -84,7 +91,8 @@ export function subscribeToOrgAdminRealtime(
       },
       (payload: any) => {
         const row: any = payload.eventType === "DELETE" ? payload.old : payload.new;
-        if (!row || row.organization_id === orgId) {
+        const rowOrgId = row?.org_id ?? row?.organization_id;
+        if (!row || !rowOrgId || rowOrgId === orgId) {
           triggerDebounced(callbacks.onMembersChange);
         }
       },
@@ -92,20 +100,73 @@ export function subscribeToOrgAdminRealtime(
     .on(
       "postgres_changes",
       {
-        event: "INSERT",
+        event: "*",
+        schema: "public",
+        table: TABLES.USER_PROFILES,
+      },
+      (payload: any) => {
+        const row: any = payload.eventType === "DELETE" ? payload.old : payload.new;
+        if (!row || !row.org_id || row.org_id === orgId) {
+          triggerDebounced(callbacks.onMembersChange);
+        }
+      },
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: TABLES.COMPANIES,
+      },
+      (payload: any) => {
+        const row: any = payload.eventType === "DELETE" ? payload.old : payload.new;
+        if (!row || !row.org_id || row.org_id === orgId) {
+          triggerDebounced(callbacks.onCompaniesChange);
+        }
+      },
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: TABLES.EMAILS,
+      },
+      (payload: any) => {
+        const row: any = payload.eventType === "DELETE" ? payload.old : payload.new;
+        const rowOrgId = row?.sent_by_org_id ?? row?.org_id;
+        if (!row || !rowOrgId || rowOrgId === orgId) {
+          triggerDebounced(callbacks.onEmailsChange);
+        }
+      },
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
         schema: "public",
         table: TABLES.ORG_ACTIVITY_EVENTS,
       },
       (payload: any) => {
-        const row: any = payload.new;
+        const row: any = payload.eventType === "DELETE" ? payload.old : payload.new;
         if (!row || row.org_id === orgId) {
           triggerDebounced(callbacks.onActivityChange);
         }
       },
     )
     .subscribe((status: any, err?: any) => {
-      if (status === "CHANNEL_ERROR") {
-        console.warn("[adminRealtime] Channel error:", err?.message || err);
+      if (status === "SUBSCRIBED" && hadDisconnect) {
+        hadDisconnect = false;
+        callbacks.onReconnect?.();
+      } else if (
+        status === "CHANNEL_ERROR" ||
+        status === "TIMED_OUT" ||
+        status === "CLOSED"
+      ) {
+        hadDisconnect = true;
+        if (status === "CHANNEL_ERROR") {
+          console.warn("[adminRealtime] Channel error:", err?.message || err);
+        }
       }
     });
 

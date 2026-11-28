@@ -27,6 +27,47 @@ export {
 } from "./jobWebhookService";
 
 
+export interface RealtimeContactRow {
+  id?: string;
+  company_id: string;
+  email: string;
+  email_of: string;
+  is_verified: boolean;
+  first_name: string | null;
+  last_name: string | null;
+  is_reachable?: string;
+}
+
+export function mapContactRow(row: any): RealtimeContactRow {
+  return {
+    id: row.id,
+    company_id: row.company_id,
+    email: row.email,
+    email_of: row.role || "Contact",
+    is_verified: row.is_reachable === "safe" || row.is_reachable === "valid",
+    first_name: row.name ? String(row.name).split(" ")[0] : null,
+    last_name: row.name ? String(row.name).split(" ").slice(1).join(" ") : null,
+    is_reachable: row.is_reachable,
+  };
+}
+
+export function dedupeEmailsByCompany(rawEmails: EmailProspect[]): EmailProspect[] {
+  const emailMap = new Map<string, EmailProspect>();
+  const getStatusPriority = (status: string) => {
+    if (status === "sent" || status === "replied") return 3;
+    if (status === "sending" || status === "approved") return 2;
+    return 1;
+  };
+  for (const email of rawEmails) {
+    const key = email.company_id || email.id;
+    const existing = emailMap.get(key);
+    if (!existing || getStatusPriority(email.status) > getStatusPriority(existing.status)) {
+      emailMap.set(key, email);
+    }
+  }
+  return Array.from(emailMap.values());
+}
+
 export function mapCompanyRow(r: any, contactsMap?: Map<string, any[]>): CompanyProspect {
   const authScore = r.auth_score ?? r.raw_signals?.auth_score;
   const authFeedback = r.auth_feedback || r.raw_signals?.auth_feedback;
@@ -59,7 +100,7 @@ export function mapCompanyRow(r: any, contactsMap?: Map<string, any[]>): Company
   return {
     id: r.id,
     org_id: r.org_id,
-    user_id: r.user_id,
+    user_id: r.discovered_by_user_id || r.user_id,
     name: r.name,
     domain: r.domain || "",
     website: r.website,
@@ -173,11 +214,18 @@ export function subscribeToProspectingRealtime(
       email: EmailProspect,
       eventType: "INSERT" | "UPDATE" | "DELETE",
     ) => void;
+    onContactChange?: (
+      contact: RealtimeContactRow,
+      eventType: "INSERT" | "UPDATE" | "DELETE",
+    ) => void;
+    onProfileChange?: (profileRow: any) => void;
+    onReconnect?: () => void;
   },
   userIdOrGetter?: string | null | (() => string | null),
 ): () => void {
   const supabase = getSupabaseClient();
   const channelName = `prospecting-live-feed-${Date.now()}`;
+  let hadDisconnect = false;
 
   const getTargetOrgId = () => {
     return typeof orgIdOrGetter === "function" ? orgIdOrGetter() : orgIdOrGetter;
@@ -205,16 +253,27 @@ export function subscribeToProspectingRealtime(
             return;
           }
           const currentUserId = getTargetUserId();
-          if (
-            currentUserId &&
-            row.discovered_by_user_id &&
-            row.discovered_by_user_id !== currentUserId &&
-            row.user_id &&
-            row.user_id !== currentUserId
-          ) {
+          const rowOwnerId = row.discovered_by_user_id || row.user_id || null;
+          if (currentUserId && rowOwnerId && rowOwnerId !== currentUserId) {
             return;
           }
           callbacks.onCompanyChange(mapCompanyRow(row), eventType);
+        }
+      },
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: TABLES.CONTACTS,
+      },
+      (payload) => {
+        if (!callbacks.onContactChange) return;
+        const eventType = payload.eventType as "INSERT" | "UPDATE" | "DELETE";
+        const row: any = eventType === "DELETE" ? payload.old : payload.new;
+        if (row && row.company_id && row.email) {
+          callbacks.onContactChange(mapContactRow(row), eventType);
         }
       },
     )
@@ -230,24 +289,48 @@ export function subscribeToProspectingRealtime(
         const row: any = eventType === "DELETE" ? payload.old : payload.new;
         if (row && row.id) {
           const currentOrgId = getTargetOrgId();
-          if (currentOrgId && row.sent_by_org_id && row.sent_by_org_id !== currentOrgId) {
+          const rowOrgId = row.sent_by_org_id || row.org_id;
+          if (currentOrgId && rowOrgId && rowOrgId !== currentOrgId) {
             return;
           }
           const currentUserId = getTargetUserId();
-          if (
-            currentUserId &&
-            row.sent_by_user_id &&
-            row.sent_by_user_id !== currentUserId
-          ) {
+          const rowUserId = row.sent_by_user_id || row.user_id;
+          if (currentUserId && rowUserId && rowUserId !== currentUserId) {
             return;
           }
           callbacks.onEmailChange(mapEmailRow(row), eventType);
         }
       },
     )
+    .on(
+      "postgres_changes",
+      {
+        event: "UPDATE",
+        schema: "public",
+        table: TABLES.USER_PROFILES,
+      },
+      (payload) => {
+        if (!callbacks.onProfileChange) return;
+        const row: any = payload.new;
+        const currentUserId = getTargetUserId();
+        if (row && (!currentUserId || row.user_id === currentUserId)) {
+          callbacks.onProfileChange(row);
+        }
+      },
+    )
     .subscribe((status, err) => {
-      if (status === "CHANNEL_ERROR") {
-        console.warn("Realtime subscription channel error:", err?.message || err);
+      if (status === "SUBSCRIBED" && hadDisconnect) {
+        hadDisconnect = false;
+        callbacks.onReconnect?.();
+      } else if (
+        status === "CHANNEL_ERROR" ||
+        status === "TIMED_OUT" ||
+        status === "CLOSED"
+      ) {
+        hadDisconnect = true;
+        if (status === "CHANNEL_ERROR") {
+          console.warn("Realtime subscription channel error:", err?.message || err);
+        }
       }
     });
 
@@ -275,14 +358,7 @@ async function fetchContactsMap(
         if (!map.has(cId)) {
           map.set(cId, []);
         }
-        map.get(cId)!.push({
-          email: row.email,
-          email_of: row.role || "Contact",
-          is_verified: row.is_reachable === "safe" || row.is_reachable === "valid",
-          first_name: row.name ? row.name.split(" ")[0] : null,
-          last_name: row.name ? row.name.split(" ").slice(1).join(" ") : null,
-          is_reachable: row.is_reachable,
-        });
+        map.get(cId)!.push(mapContactRow(row));
       }
     }
   } catch {
@@ -424,20 +500,7 @@ export async function fetchProspectingData(
     mapEmailRow(r, companyMap),
   );
   // Deduplicate emails by company_id so each company has at most ONE email draft/record
-  const emailMap = new Map<string, EmailProspect>();
-  const getStatusPriority = (status: string) => {
-    if (status === "sent" || status === "replied") return 3;
-    if (status === "sending" || status === "approved") return 2;
-    return 1;
-  };
-  for (const email of rawEmails) {
-    const key = email.company_id || email.id;
-    const existing = emailMap.get(key);
-    if (!existing || getStatusPriority(email.status) > getStatusPriority(existing.status)) {
-      emailMap.set(key, email);
-    }
-  }
-  const emails = Array.from(emailMap.values());
+  const emails = dedupeEmailsByCompany(rawEmails);
 
   return {
     companies,

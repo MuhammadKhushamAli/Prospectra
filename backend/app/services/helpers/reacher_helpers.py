@@ -23,6 +23,8 @@ def extract_reacher_fields(data: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "is_reachable": data.get("is_reachable", "unknown"),
         "is_catch_all": smtp_info.get("is_catch_all"),
+        "is_deliverable": smtp_info.get("is_deliverable"),
+        "can_connect_smtp": smtp_info.get("can_connect_smtp"),
         "is_role_account": misc_info.get("is_role_account"),
         "is_disposable": misc_info.get("is_disposable"),
         "accepts_mail": mx_info.get("accepts_mail"),

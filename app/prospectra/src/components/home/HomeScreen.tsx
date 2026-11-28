@@ -130,6 +130,8 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       let isMounted = true;
+      let realtimeChannel: ReturnType<ReturnType<typeof getSupabaseClient>["channel"]> | null = null;
+      const supabase = getSupabaseClient();
 
       // Immediately reset navigation state, swipe position, opacity & restart subtle left-swipe hint when returning to Home
       isNavigatingRef.current = false;
@@ -139,7 +141,7 @@ export default function HomeScreen() {
       cardOpacity.value = 1;
       startIdleLeftSwipeAnimation();
 
-      async function loadData() {
+      async function loadData(isBackgroundSync = false) {
         try {
           const onboarding = await checkUserOnboardingStatus();
           if (!isMounted) return;
@@ -149,7 +151,6 @@ export default function HomeScreen() {
             return;
           }
 
-          const supabase = getSupabaseClient();
           const { data: sessionData } = await supabase.auth.getSession();
           const user = sessionData?.session?.user;
           if (!user) {
@@ -180,45 +181,91 @@ export default function HomeScreen() {
 
           setIsFounder(memberData?.role === "founder");
 
-          const nowComplete =
-            isProfileComplete(fetchedProfile) &&
-            onboarding.hasProfile !== false &&
-            onboarding.hasProjects !== false &&
-            onboarding.hasTargetIndustries !== false;
+          if (!isBackgroundSync) {
+            const nowComplete =
+              isProfileComplete(fetchedProfile) &&
+              onboarding.hasProfile !== false &&
+              onboarding.hasProjects !== false &&
+              onboarding.hasTargetIndustries !== false;
 
-          if (wasIncompleteRef.current === null) {
-            // Initial mount: start on front (0deg) if complete, or flipped on back (180deg) if incomplete
-            flipRotation.value = nowComplete ? 0 : 180;
-            wasIncompleteRef.current = !nowComplete;
-          } else if (wasIncompleteRef.current && nowComplete) {
-            // Returned from profile setup after completing profile: smooth 3D Y-axis flip (~400ms)
-            flipRotation.value = 180;
-            flipRotation.value = withTiming(0, {
-              duration: 400,
-              easing: Easing.inOut(Easing.cubic),
-            });
-            wasIncompleteRef.current = false;
-          } else {
-            flipRotation.value = nowComplete ? 0 : 180;
-            wasIncompleteRef.current = !nowComplete;
+            if (wasIncompleteRef.current === null) {
+              // Initial mount: start on front (0deg) if complete, or flipped on back (180deg) if incomplete
+              flipRotation.value = nowComplete ? 0 : 180;
+              wasIncompleteRef.current = !nowComplete;
+            } else if (wasIncompleteRef.current && nowComplete) {
+              // Returned from profile setup after completing profile: smooth 3D Y-axis flip (~400ms)
+              flipRotation.value = 180;
+              flipRotation.value = withTiming(0, {
+                duration: 400,
+                easing: Easing.inOut(Easing.cubic),
+              });
+              wasIncompleteRef.current = false;
+            } else {
+              flipRotation.value = nowComplete ? 0 : 180;
+              wasIncompleteRef.current = !nowComplete;
+            }
           }
 
           setProfile(fetchedProfile);
+
+          // Subscribe to live Supabase Realtime for role (organization_members) & profile (user_profiles) updates
+          if (!realtimeChannel && isMounted) {
+            realtimeChannel = supabase
+              .channel(`home_member_live_${user.id}_${Date.now()}`)
+              .on(
+                "postgres_changes",
+                {
+                  event: "*",
+                  schema: "public",
+                  table: TABLES.ORGANIZATION_MEMBERS,
+                  filter: `user_id=eq.${user.id}`,
+                },
+                (payload: any) => {
+                  if (!isMounted) return;
+                  if (payload.eventType === "DELETE") {
+                    setIsFounder(false);
+                    return;
+                  }
+                  const nextRow: any = payload.new;
+                  if (nextRow && typeof nextRow.role === "string") {
+                    setIsFounder(nextRow.role === "founder");
+                  }
+                },
+              )
+              .on(
+                "postgres_changes",
+                {
+                  event: "*",
+                  schema: "public",
+                  table: TABLES.USER_PROFILES,
+                  filter: `user_id=eq.${user.id}`,
+                },
+                () => {
+                  if (!isMounted) return;
+                  void loadData(true);
+                },
+              )
+              .subscribe();
+          }
         } catch {
-          if (isMounted) {
+          if (isMounted && !isBackgroundSync) {
             router.replace("/auth");
           }
         } finally {
-          if (isMounted) {
+          if (isMounted && !isBackgroundSync) {
             setIsLoading(false);
           }
         }
       }
 
-      loadData();
+      void loadData(false);
 
       return () => {
         isMounted = false;
+        if (realtimeChannel) {
+          supabase.removeChannel(realtimeChannel);
+          realtimeChannel = null;
+        }
       };
     }, [cardOpacity, flipRotation, startIdleLeftSwipeAnimation, translateX]),
   );

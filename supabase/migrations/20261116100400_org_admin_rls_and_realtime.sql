@@ -41,7 +41,16 @@ ALTER TABLE public.org_activity_events DISABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Founders can view organization invites" ON public.organization_invites;
 ALTER TABLE public.organization_invites DISABLE ROW LEVEL SECURITY;
 
--- 4. Enable Realtime Publications
+-- 4. Enable Realtime Publications & REPLICA IDENTITY FULL for live client updates
+ALTER TABLE public.org_approvals REPLICA IDENTITY FULL;
+ALTER TABLE public.org_activity_events REPLICA IDENTITY FULL;
+ALTER TABLE public.organization_invites REPLICA IDENTITY FULL;
+ALTER TABLE public.organization_members REPLICA IDENTITY FULL;
+ALTER TABLE public.companies REPLICA IDENTITY FULL;
+ALTER TABLE public.contacts REPLICA IDENTITY FULL;
+ALTER TABLE public.emails REPLICA IDENTITY FULL;
+ALTER TABLE public.user_profiles REPLICA IDENTITY FULL;
+
 DO $$
 BEGIN
     BEGIN
@@ -61,6 +70,26 @@ BEGIN
 
     BEGIN
         ALTER PUBLICATION supabase_realtime ADD TABLE public.organization_members;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+
+    BEGIN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.companies;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+
+    BEGIN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.contacts;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+
+    BEGIN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.emails;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+
+    BEGIN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.user_profiles;
     EXCEPTION WHEN duplicate_object THEN NULL;
     END;
 END $$;

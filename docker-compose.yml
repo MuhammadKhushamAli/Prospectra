@@ -38,8 +38,9 @@ services:
     image: reacherhq/backend:${REACHER_VERSION:-latest}
     container_name: reacher
     environment:
-      RCH_HELLO_NAME: ${RCH_HELLO_NAME:-qavren.dev}
-      RCH_FROM_EMAIL: ${RCH_FROM_EMAIL:-hello@qavren.dev}
+      RCH__HELLO_NAME: ${RCH_HELLO_NAME:-qavren.dev}
+      RCH__FROM_EMAIL: ${RCH_FROM_EMAIL:-hello@qavren.dev}
+      RCH__SMTP_TIMEOUT: ${RCH_SMTP_TIMEOUT:-8}
     networks:
       - backend
     security_opt:

@@ -3,6 +3,7 @@
 import asyncio
 import os
 import random
+import threading
 from typing import Any, Dict, List, Set, Tuple
 
 import httpx
@@ -128,10 +129,12 @@ async def search_companies_node(state: GraphState) -> Dict[str, Any]:
         org_id=org_id,
     )
 
+    thread_name = threading.current_thread().name
     page_summary = ", ".join(
         f"Page {p_num}: {p_count} raw" for p_num, p_count in sorted(page_counts.items())
     ) or "No pages returned results"
     search_lines = [
+        f"Thread            : {thread_name}",
         f"Pages Searched    : {start_page}..{target_last_page} across {len(queries)} query(ies) (concurrency={SEARXNG_CONCURRENCY})",
         f"Per-Page Results  : {page_summary}",
         f"Total Raw Results : {len(candidate_results)}",
@@ -140,11 +143,11 @@ async def search_companies_node(state: GraphState) -> Dict[str, Any]:
     if errors:
         search_lines.append(f"Errors ({len(errors)})        : {'; '.join(errors[:3])}")
     if discovered_companies:
-        preview = ", ".join(
-            f"{c.name} ({c.domain})" for c in discovered_companies[:8]
-        )
-        suffix = f" ... +{len(discovered_companies) - 8} more" if len(discovered_companies) > 8 else ""
-        search_lines.append(f"Sample Companies  : {preview}{suffix}")
+        search_lines.append(f"Discovered Companies ({len(discovered_companies)}):")
+        for idx, c in enumerate(discovered_companies, start=1):
+            search_lines.append(
+                f"  {idx}. {c.name} ({c.domain}) [thread={thread_name} | target={c.industry or 'General'}]"
+            )
 
     logger.section("[SEARXNG SEARCH] Discovery Batch Summary", search_lines)
 

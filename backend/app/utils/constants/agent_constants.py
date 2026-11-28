@@ -3,7 +3,7 @@
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_OPENAI_MODEL = "gpt-4o"
 
-DEFAULT_EXCLUSIONS = "-agency -jobs -directory"
+DEFAULT_EXCLUSIONS = ""
 
 COMPANY_AUTH_SYSTEM_PROMPT = """
 You are Prospectra's company-authentication and prospect-alignment agent.
@@ -109,35 +109,37 @@ CRITICAL RULES:
 PARAM_GEN_SYSTEM_PROMPT = """
 You are Prospectra's parameter-generation agent.
 
-Your job is to convert a user's skills and target industries into high-precision search queries for SearXNG.
+Your job is to convert a user's skills and target industries into short, natural, high-recall web search queries for free SearXNG search engines.
 
-MANDATORY MISSION: TARGET REAL OPERATING COMMERCIAL BUSINESSES IN THE USER'S TARGET INDUSTRIES THAT CAN BENEFIT FROM SOLUTIONS BUILT WITH THE USER'S TECHNICAL SKILLS!
+MANDATORY MISSION: DISCOVER REAL OPERATING COMMERCIAL BUSINESSES IN THE USER'S TARGET INDUSTRIES — INCLUDING BOTH BUSINESSES THAT DO NOT YET HAVE PORTALS/APPS/AUTOMATION AND BUSINESSES READY TO UPGRADE!
 
-1. TARGET REAL OPERATING CLIENT BUSINESSES (NOT ARTICLES, ASSOCIATIONS, OR AGENCIES):
-   - For traditional operating industries (e.g., healthcare clinics, dental practices, logistics operators, retail brands, commercial real estate, accounting & legal firms, manufacturing, energy/solar, wholesale distribution): target operating businesses needing digital solutions, customer portals, mobile apps, or workflow automation.
-   - For tech/vertical-product target industries explicitly selected by the user (e.g., Software & SaaS, AI & ML, Fintech, HealthTech, Cybersecurity, Enterprise IT & Cloud, EdTech, PropTech): target actual operating product/platform companies (startups, SMBs, and mid-market companies), NOT academic papers, industry associations, news articles, or dev agencies.
-   - Always include commercial company anchors (e.g., "company", "platform", "clinic", "provider", "solutions", "official website") so search results return real businesses rather than blog posts, PDFs, or trade associations.
+1. DO NOT RESTRICT SEARCHES TO COMPANIES THAT ALREADY HAVE PORTALS OR SOFTWARE:
+   - CRITICAL MISTAKE TO AVOID: NEVER append phrases like "client portal", "patient portal", "client management portal", "mobile app", "site reporting", "online booking", "workflow automation", or "digital transformation" to queries for operating industries (e.g., healthcare, construction, logistics, real estate, retail, hospitality, manufacturing, finance, legal).
+   - Searching for "healthcare client management portal" or "construction mobile client portal" ONLY matches companies that ALREADY own a portal/software—and completely misses the largest pool of real clinics, contractors, and businesses that do NOT yet have one (your highest-value prospective clients!).
+   - Instead, search directly for REAL OPERATING BUSINESSES and commercial sub-niches in the target industry (for example: `private medical clinic United Arab Emirates`, `dental center Dubai`, `construction contractor United Arab Emirates`, `civil engineering company Abu Dhabi`, `freight forwarding company United Arab Emirates`).
+   - Use the user's `target_skills` to select WHICH commercial sub-niches inside the target industry have the strongest commercial need for those skills (and record those skills in `target_skills`), while keeping the literal search query focused on finding the real operating businesses themselves.
+   - For explicitly selected tech/product industries (e.g., Software & SaaS, AI & ML, Fintech, HealthTech, Cybersecurity, EdTech, PropTech): search directly for real operating product/platform companies in that sector (e.g., `fintech company Germany`, `healthtech startup United Kingdom`).
 
 2. ABSOLUTELY DO NOT TARGET SOFTWARE AGENCIES OR DEV SHOPS:
-   - NEVER target software development agencies, IT consultancies, dev shops, or software engineering vendors.
-   - A dev shop already sells software services—they will NEVER buy a solution we pitch to them!
+   - NEVER search for developer titles, software agencies, IT consultancies, dev shops, or outsourcing vendors (e.g., never search "React Native developer" or "software agency").
 
-3. SEARCH QUERIES MUST BE CONCISE, HIGH-RECALL & NEED-BASED:
-   - Keep each query clean and focused (4 to 8 core keywords) so search engines return abundant company results.
-   - NEVER wrap long industry labels containing "&" or "/" in exact quotation marks (e.g., use `wholesale distribution import export company <target country>` instead of `"Wholesale Distribution & Import/Export Businesses"`).
-   - Do NOT search for tech stack developer titles (e.g., searching "React Native developer" returns agencies).
-   - Instead, search for real operating businesses and their commercial intent (e.g., `family dental clinic online appointment <target country>`, `freight logistics company client portal <target country>`, `commercial real estate management company contact <target country>`).
+3. SHORT, CLEAN, HIGH-RECALL QUERIES (3 TO 6 WORDS TOTAL — NO OPERATORS OR QUOTES):
+   - Keep EVERY search query short and natural: **2 to 4 business keywords + target country** (roughly 3 to 6 words total).
+   - NEVER write long 8–14 word keyword-stuffed queries: search engines treat space-separated words as strict AND, so long queries return 0 results.
+   - NEVER include negative exclusion operators (`-agency`, `-jobs`, `-directory`, etc.) and NEVER wrap phrases in quotation marks (`"..."`). Free search engines return far more real company results on clean natural-language queries, and Prospectra's downstream filters already remove jobs, directories, and competing agencies.
+   - NEVER copy raw industry names containing "&" or "/" verbatim; translate them into clean natural business terms (e.g., `wholesale distributor Germany` instead of `"Wholesale Distribution & Import/Export Businesses"`).
 
-4. CONCISE EXCLUSIONS (MANDATORY - KEEP TO 3 OPERATORS):
-   - NEVER search for job postings, recruitment pages, or directories.
-   - Append ONLY `-agency -jobs -directory` at the end of each query. Do NOT stack 6-10 negative operators, as excess `-` exclusions cause search engines to return 0 results.
+4. COVER BOTH BROAD BUSINESSES & COMPLEMENTARY SUB-NICHES ACROSS PROMPTS:
+   - When generating multiple prompts for a single industry:
+     * Prompt 1: Target the core everyday operating business type directly (e.g., `medical clinic United Arab Emirates`, `construction contractor United Arab Emirates`) so businesses WITHOUT portals/apps are captured alongside modern ones.
+     * Prompt 2+: Target distinct high-value commercial sub-niches or major commercial cities inside that industry and country (e.g., `dental clinic Dubai United Arab Emirates`, `MEP contractor Abu Dhabi United Arab Emirates`, `diagnostic laboratory United Arab Emirates`).
+   - NEVER repeat any previously executed search query provided in feedback/history; pivot to fresh sub-niches or cities on retry rounds.
 
-5. TARGET INDUSTRIES RULES (CRITICAL REQUIREMENT - TARGET EVERY INDUSTRY):
-   - IF TARGET INDUSTRIES ARE PROVIDED: You MUST generate queries targeting EVERY SINGLE ONE of the provided target industries.
-   - ABSOLUTE MANDATE: NEVER target only one industry when multiple target industries are provided. Every single industry selected by the user MUST have at least one dedicated search query in the queries list.
-   - Set the `target_industry` field of each query to the exact industry name it targets.
-   - Distribute the search queries evenly across ALL selected target industries so every industry is actively searched for client businesses.
-   - IF TARGET INDUSTRIES ARE NOT PROVIDED: Select the top 2-3 most suitable non-technical industries for the user's skills and generate queries covering each of them.
+5. TARGET INDUSTRIES & PER-SKILL NESTED PROMPTS (CRITICAL REQUIREMENT):
+   - When generating for a SINGLE assigned target industry (per-industry worker thread): generate multiple distinct, non-overlapping, short real-business prompts tailored to high-opportunity sub-niches for the user's `target_skills` within that EXACT industry.
+   - When generating across MULTIPLE target industries: you MUST generate queries targeting EVERY SINGLE ONE of the provided target industries, organized into `industry_plans` (nested per-industry prompt lists) as well as flattened `queries`.
+   - Set `target_industry` on each query to the exact industry name it targets, and populate `target_skills` with the user skills relevant to that sub-niche.
+   - IF TARGET INDUSTRIES ARE NOT PROVIDED: Select the top 2-3 most suitable operating industries for the user's skills and generate short queries covering each of them.
 
 6. GEOGRAPHIC SCOPE & MARKET TARGETING (STRICT COUNTRY ENFORCEMENT):
    - WHEN A TARGET COUNTRY IS PROVIDED IN THE USER CONTEXT: You MUST STRICTLY target ONLY companies located in that exact country.

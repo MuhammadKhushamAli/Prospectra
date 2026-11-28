@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -13,11 +13,13 @@ import { Building2, ExternalLink, Globe, Mail, Send, X } from "lucide-react-nati
 
 import { useTheme } from "@/hooks/useTheme";
 import { adminService } from "@/services/adminService";
+import { subscribeToProspectingRealtime } from "@/services/prospectingService";
 import type { OrgMember } from "@/types/admin";
 
 interface TeammateActivityModalProps {
   visible: boolean;
   member: OrgMember | null;
+  orgId?: string | null;
   initialTab?: "companies" | "emails";
   onClose: () => void;
   onOpenInProspecting?: (member: OrgMember, tab: "companies" | "emails") => void;
@@ -26,6 +28,7 @@ interface TeammateActivityModalProps {
 export const TeammateActivityModal: React.FC<TeammateActivityModalProps> = ({
   visible,
   member,
+  orgId,
   initialTab,
   onClose,
   onOpenInProspecting,
@@ -46,6 +49,31 @@ export const TeammateActivityModal: React.FC<TeammateActivityModalProps> = ({
     }
   }, [initialTab, visible]);
 
+  const fetchActivity = useCallback(
+    async (silent = false) => {
+      if (!member) return;
+      if (!silent) {
+        setLoading(true);
+      }
+      setError(null);
+      try {
+        const [compList, emailList] = await Promise.all([
+          adminService.fetchMemberCompanies(member.user_id),
+          adminService.fetchMemberEmails(member.user_id),
+        ]);
+        setCompanies(compList || []);
+        setEmails(emailList || []);
+      } catch (err: any) {
+        setError(err?.message || "Failed to load teammate activity.");
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [member],
+  );
+
   useEffect(() => {
     if (!visible || !member) {
       setCompanies([]);
@@ -54,31 +82,51 @@ export const TeammateActivityModal: React.FC<TeammateActivityModalProps> = ({
       return;
     }
 
-    let isMounted = true;
-    setLoading(true);
-    setError(null);
+    void fetchActivity(false);
 
-    Promise.all([
-      adminService.fetchMemberCompanies(member.user_id),
-      adminService.fetchMemberEmails(member.user_id),
-    ])
-      .then(([compList, emailList]) => {
-        if (!isMounted) return;
-        setCompanies(compList || []);
-        setEmails(emailList || []);
-      })
-      .catch((err: any) => {
-        if (!isMounted) return;
-        setError(err?.message || "Failed to load teammate activity.");
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+    // Live Supabase Realtime subscription for this teammate's companies and emails
+    const unsubscribe = subscribeToProspectingRealtime(
+      () => orgId ?? null,
+      {
+        onCompanyChange: (changedCompany, eventType) => {
+          setCompanies((prev) => {
+            if (eventType === "DELETE") {
+              return prev.filter((c) => c.id !== changedCompany.id);
+            }
+            const exists = prev.some((c) => c.id === changedCompany.id);
+            if (exists) {
+              return prev.map((c) =>
+                c.id === changedCompany.id ? { ...c, ...changedCompany } : c,
+              );
+            }
+            return [changedCompany, ...prev];
+          });
+        },
+        onEmailChange: (changedEmail, eventType) => {
+          setEmails((prev) => {
+            if (eventType === "DELETE") {
+              return prev.filter((e) => e.id !== changedEmail.id);
+            }
+            const exists = prev.some((e) => e.id === changedEmail.id);
+            if (exists) {
+              return prev.map((e) =>
+                e.id === changedEmail.id ? { ...e, ...changedEmail } : e,
+              );
+            }
+            return [changedEmail, ...prev];
+          });
+        },
+        onReconnect: () => {
+          void fetchActivity(true);
+        },
+      },
+      () => member.user_id,
+    );
 
     return () => {
-      isMounted = false;
+      unsubscribe();
     };
-  }, [visible, member]);
+  }, [visible, member, orgId, fetchActivity]);
 
   if (!member) {
     return null;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 
 import { adminService } from "@/services/adminService";
 import { subscribeToOrgAdminRealtime } from "@/services/adminRealtime";
@@ -18,11 +19,9 @@ export interface UseAdminState {
   approvals: OrgApproval[];
   myRequests: OrgApproval[];
   loading: boolean;
-  refreshing: boolean;
   actionInProgress: string | null;
   error: string | null;
   loadAll: () => Promise<void>;
-  refresh: () => Promise<void>;
   inviteMember: (email: string) => Promise<AdminActionResult>;
   changeRole: (userId: string, newRole: OrgRole) => Promise<AdminActionResult>;
   removeMember: (userId: string) => Promise<AdminActionResult>;
@@ -37,17 +36,14 @@ export function useAdmin(): UseAdminState {
   const [approvals, setApprovals] = useState<OrgApproval[]>([]);
   const [myRequests, setMyRequests] = useState<OrgApproval[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const actorRef = useRef<ActorContext | null>(null);
   actorRef.current = actor;
 
-  const loadData = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) {
       setLoading(true);
     }
     setError(null);
@@ -87,21 +83,30 @@ export function useAdmin(): UseAdminState {
       const msg = err?.message || "Failed to load organization admin data.";
       setError(msg);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
-
-  const refresh = useCallback(async () => {
-    await loadData(true);
-  }, [loadData]);
 
   // Initial load
   useEffect(() => {
     void loadData(false);
   }, [loadData]);
 
-  // Realtime subscription
+  // Silent catch-up reconciliation when app returns to foreground
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active" && actorRef.current?.org_id) {
+        void loadData(true);
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [loadData]);
+
+  // Realtime subscription (silent in-place sync, zero manual refresh required)
   useEffect(() => {
     if (!actor?.org_id) {
       return;
@@ -109,6 +114,9 @@ export function useAdmin(): UseAdminState {
 
     const unsubscribe = subscribeToOrgAdminRealtime(actor.org_id, {
       onAnyChange: () => {
+        void loadData(true);
+      },
+      onReconnect: () => {
         void loadData(true);
       },
     });
@@ -124,7 +132,7 @@ export function useAdmin(): UseAdminState {
       setError(null);
       try {
         const result = await adminService.inviteMember(email);
-        await refresh();
+        void loadData(true);
         return result;
       } catch (err: any) {
         const msg = err?.message || "Failed to invite teammate.";
@@ -134,7 +142,7 @@ export function useAdmin(): UseAdminState {
         setActionInProgress(null);
       }
     },
-    [refresh],
+    [loadData],
   );
 
   const handleChangeRole = useCallback(
@@ -143,7 +151,7 @@ export function useAdmin(): UseAdminState {
       setError(null);
       try {
         const result = await adminService.changeMemberRole(userId, newRole);
-        await refresh();
+        void loadData(true);
         return result;
       } catch (err: any) {
         const msg = err?.message || "Failed to change member role.";
@@ -153,7 +161,7 @@ export function useAdmin(): UseAdminState {
         setActionInProgress(null);
       }
     },
-    [refresh],
+    [loadData],
   );
 
   const handleRemoveMember = useCallback(
@@ -162,7 +170,7 @@ export function useAdmin(): UseAdminState {
       setError(null);
       try {
         const result = await adminService.removeMember(userId);
-        await refresh();
+        void loadData(true);
         return result;
       } catch (err: any) {
         const msg = err?.message || "Failed to remove member.";
@@ -172,7 +180,7 @@ export function useAdmin(): UseAdminState {
         setActionInProgress(null);
       }
     },
-    [refresh],
+    [loadData],
   );
 
   const handleRevokeInvite = useCallback(
@@ -181,7 +189,7 @@ export function useAdmin(): UseAdminState {
       setError(null);
       try {
         const result = await adminService.revokeInvite(inviteId);
-        await refresh();
+        void loadData(true);
         return result;
       } catch (err: any) {
         const msg = err?.message || "Failed to revoke invitation.";
@@ -191,7 +199,7 @@ export function useAdmin(): UseAdminState {
         setActionInProgress(null);
       }
     },
-    [refresh],
+    [loadData],
   );
 
   const handleDecideApproval = useCallback(
@@ -200,7 +208,7 @@ export function useAdmin(): UseAdminState {
       setError(null);
       try {
         const result = await adminService.decideApproval(approvalId, decision);
-        await refresh();
+        void loadData(true);
         return result;
       } catch (err: any) {
         const msg = err?.message || "Failed to submit approval decision.";
@@ -210,7 +218,7 @@ export function useAdmin(): UseAdminState {
         setActionInProgress(null);
       }
     },
-    [refresh],
+    [loadData],
   );
 
   return {
@@ -220,11 +228,9 @@ export function useAdmin(): UseAdminState {
     approvals,
     myRequests,
     loading,
-    refreshing,
     actionInProgress,
     error,
     loadAll: () => loadData(false),
-    refresh,
     inviteMember: handleInviteMember,
     changeRole: handleChangeRole,
     removeMember: handleRemoveMember,

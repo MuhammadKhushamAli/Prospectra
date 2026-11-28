@@ -1,13 +1,12 @@
 import React from "react";
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
   useColorScheme,
   View,
 } from "react-native";
-import { ArrowLeft, Crown, RefreshCw, Shield, UserPlus } from "lucide-react-native";
+import { ArrowLeft, Crown, Shield, UserPlus } from "lucide-react-native";
 import { router } from "expo-router";
 
 import { useTheme } from "@/hooks/useTheme";
@@ -15,16 +14,12 @@ import type { ActorContext } from "@/types/admin";
 
 interface AdminHeaderProps {
   actor: ActorContext | null;
-  onRefresh: () => void;
   onOpenInvite: () => void;
-  isRefreshing?: boolean;
 }
 
 export const AdminHeader: React.FC<AdminHeaderProps> = ({
   actor,
-  onRefresh,
   onOpenInvite,
-  isRefreshing = false,
 }) => {
   const colors = useTheme();
   const isDark = useColorScheme() === "dark";
@@ -79,24 +74,6 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
         </View>
 
         <View style={styles.rightGroup}>
-          <Pressable
-            onPress={onRefresh}
-            disabled={isRefreshing}
-            hitSlop={6}
-            style={({ pressed }) => [
-              styles.iconButton,
-              { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)" },
-              pressed && { opacity: 0.7 },
-            ]}
-            accessibilityLabel="Refresh team data"
-          >
-            {isRefreshing ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : (
-              <RefreshCw size={16} color={colors.text} />
-            )}
-          </Pressable>
-
           <Pressable
             onPress={onOpenInvite}
             hitSlop={6}

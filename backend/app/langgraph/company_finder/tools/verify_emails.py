@@ -20,6 +20,7 @@ from app.services.reacher import ReacherResult
 from app.utils.constants.prospecting_constants import (
     ACCEPT_RISKY,
     GUESS_GENERIC_EMAILS,
+    REACHER_ACCEPT_MX_ON_SMTP_TIMEOUT,
     REACHER_CONCURRENCY,
     REACHER_TIMEOUT,
 )
@@ -66,7 +67,9 @@ async def verify_emails_node(state: GraphState) -> Dict[str, Any]:
                 discarded_no_email_count += 1
 
         for r_res in email_cache.values():
-            if r_res.is_reachable == "unknown":
+            if r_res.is_reachable == "unknown" and not (
+                REACHER_ACCEPT_MX_ON_SMTP_TIMEOUT and r_res.accepts_mail is True
+            ):
                 unknown_count += 1
 
         if len(email_cache) > 0 and unknown_count == len(email_cache):

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -41,6 +41,7 @@ import {
 } from "../../services/countriesService";
 import { updateUserSelectedCountry } from "../../services/profileService";
 import {
+  dedupeEmailsByCompany,
   ensureMobileNotificationPermissions,
   fetchProspectingData,
   fetchJobStatus,
@@ -122,7 +123,6 @@ export default function ProspectingScreen() {
   const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
   const [isSavingCountry, setIsSavingCountry] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [isFindingCompanies, setIsFindingCompanies] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const activeSearchJobIdRef = useRef<string | null>(null);
@@ -221,7 +221,6 @@ export default function ProspectingScreen() {
       setSelectedCountry(data.selectedCountry ?? null);
     } finally {
       setIsLoading(false);
-      setIsRefreshing(false);
     }
   }, [targetMemberId]);
 
@@ -286,8 +285,95 @@ export default function ProspectingScreen() {
     orgIdRef.current = orgId;
   }, [orgId]);
 
-  // Subscribe to Supabase Realtime changes on companies and emails
+  const companiesRef = useRef<CompanyProspect[]>(companies);
   useEffect(() => {
+    companiesRef.current = companies;
+  }, [companies]);
+
+  // Silent foreground catch-up sync when returning from background (no manual refresh required)
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active" && orgIdRef.current) {
+        void loadData();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [loadData]);
+
+  // Subscribe to Supabase Realtime changes on companies, contacts, emails, and user profile
+  useEffect(() => {
+    const mergeCompanyUpdate = (
+      existing: CompanyProspect,
+      incoming: CompanyProspect,
+    ): CompanyProspect => ({
+      ...incoming,
+      emails:
+        incoming.emails !== undefined ? incoming.emails : existing.emails,
+    });
+
+    const mergeContactIntoList = (
+      existingEmails: CompanyProspect["emails"],
+      contact: {
+        email: string;
+        email_of: string;
+        is_verified: boolean;
+        first_name: string | null;
+        last_name: string | null;
+        is_reachable?: string;
+      },
+      eventType: "INSERT" | "UPDATE" | "DELETE",
+    ) => {
+      const current = Array.isArray(existingEmails) ? existingEmails : [];
+      const targetEmail = contact.email.trim().toLowerCase();
+      if (eventType === "DELETE") {
+        return current.filter(
+          (e) => e.email.trim().toLowerCase() !== targetEmail,
+        );
+      }
+      const nextEntry = {
+        email: contact.email,
+        email_of: contact.email_of,
+        is_verified: contact.is_verified,
+        first_name: contact.first_name ?? undefined,
+        last_name: contact.last_name ?? undefined,
+        is_reachable: contact.is_reachable,
+      };
+      const idx = current.findIndex(
+        (e) => e.email.trim().toLowerCase() === targetEmail,
+      );
+      if (idx >= 0) {
+        return current.map((e, i) => (i === idx ? { ...e, ...nextEntry } : e));
+      }
+      return [...current, nextEntry];
+    };
+
+    const enrichRealtimeEmail = (
+      incoming: EmailProspect,
+      existing?: EmailProspect,
+    ): EmailProspect => {
+      const matchedCompany = companiesRef.current.find(
+        (c) => c.id === incoming.company_id,
+      );
+      const companyName =
+        incoming.company_name && incoming.company_name !== "Target Outreach"
+          ? incoming.company_name
+          : matchedCompany?.name ||
+            existing?.company_name ||
+            "Target Outreach";
+      const companyDomain =
+        incoming.company_domain ||
+        matchedCompany?.domain ||
+        existing?.company_domain ||
+        "";
+      return {
+        ...incoming,
+        company_name: companyName,
+        company_domain: companyDomain,
+      };
+    };
+
     const unsubscribe = subscribeToProspectingRealtime(
       () => orgIdRef.current,
       {
@@ -299,7 +385,9 @@ export default function ProspectingScreen() {
             const exists = prev.some((c) => c.id === changedCompany.id);
             if (exists) {
               return prev.map((c) =>
-                c.id === changedCompany.id ? changedCompany : c,
+                c.id === changedCompany.id
+                  ? mergeCompanyUpdate(c, changedCompany)
+                  : c,
               );
             }
             return [changedCompany, ...prev];
@@ -308,28 +396,56 @@ export default function ProspectingScreen() {
           setSelectedCompany((prev) => {
             if (!prev || prev.id !== changedCompany.id) return prev;
             if (eventType === "DELETE") return null;
-            return changedCompany;
+            return mergeCompanyUpdate(prev, changedCompany);
           });
+        },
+        onContactChange: (contact, eventType) => {
+          setCompanies((prev) =>
+            prev.map((c) =>
+              c.id === contact.company_id
+                ? {
+                    ...c,
+                    emails: mergeContactIntoList(c.emails, contact, eventType),
+                  }
+                : c,
+            ),
+          );
+
+          setSelectedCompany((prev) =>
+            prev && prev.id === contact.company_id
+              ? {
+                  ...prev,
+                  emails: mergeContactIntoList(prev.emails, contact, eventType),
+                }
+              : prev,
+          );
         },
         onEmailChange: (changedEmail, eventType) => {
           setEmails((prev) => {
             if (eventType === "DELETE") {
               return prev.filter((e) => e.id !== changedEmail.id);
             }
-            const exists = prev.some((e) => e.id === changedEmail.id);
-            if (exists) {
-              return prev.map((e) =>
-                e.id === changedEmail.id ? changedEmail : e,
-              );
-            }
-            return [changedEmail, ...prev];
+            const existingById = prev.find((e) => e.id === changedEmail.id);
+            const enriched = enrichRealtimeEmail(changedEmail, existingById);
+            const nextList = existingById
+              ? prev.map((e) => (e.id === enriched.id ? enriched : e))
+              : [enriched, ...prev];
+            return dedupeEmailsByCompany(nextList);
           });
 
           setSelectedEmail((prev) => {
             if (!prev || prev.id !== changedEmail.id) return prev;
             if (eventType === "DELETE") return null;
-            return changedEmail;
+            return enrichRealtimeEmail(changedEmail, prev);
           });
+        },
+        onProfileChange: (profileRow) => {
+          if (!targetMemberId && profileRow?.selected_country !== undefined) {
+            setSelectedCountry(profileRow.selected_country || null);
+          }
+        },
+        onReconnect: () => {
+          void loadData();
         },
       },
       () => targetMemberId || currentUserId,
@@ -338,7 +454,7 @@ export default function ProspectingScreen() {
     return () => {
       unsubscribe();
     };
-  }, [orgId, targetMemberId, currentUserId]);
+  }, [orgId, targetMemberId, currentUserId, loadData]);
 
   // Subscribe to backend ARQ job webhook events and trigger native mobile OS notifications (not in-app banner, not Google services)
   useEffect(() => {
@@ -657,11 +773,6 @@ export default function ProspectingScreen() {
     }
   };
 
-  const handleRefresh = () => {
-    setIsRefreshing(true);
-    loadData();
-  };
-
   // Emails are available for all accepted/sent/replied companies
   const acceptedCompanyStatuses = new Set([
     "approved",
@@ -792,7 +903,6 @@ export default function ProspectingScreen() {
         "success",
         res.message || `${company.name} accepted! Outreach email generation started.`,
       );
-      void loadData();
     } catch (err: any) {
       console.warn("Failed to accept company:", err);
       pushAppNotification(
@@ -840,7 +950,6 @@ export default function ProspectingScreen() {
         "success",
         res.message || `${company.name} rejected.`,
       );
-      void loadData();
     } catch (err: any) {
       console.warn("Failed to reject company:", err);
       pushAppNotification(
@@ -1153,27 +1262,6 @@ export default function ProspectingScreen() {
                 </Text>
               </Pressable>
             )}
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Refresh"
-              onPress={handleRefresh}
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.iconButton,
-                {
-                  borderColor: colors.border,
-                  backgroundColor: colors.surfaceElevated,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}
-            >
-              <RefreshCw
-                size={15}
-                color={colors.textSecondary}
-                strokeWidth={1.75}
-              />
-            </Pressable>
           </View>
         </View>
 
@@ -1481,13 +1569,6 @@ export default function ProspectingScreen() {
             keyExtractor={(item) => item.id}
             renderItem={renderCompanyItem}
             contentContainerStyle={styles.listContent}
-            refreshControl={
-              <RefreshControl
-                refreshing={isRefreshing}
-                onRefresh={handleRefresh}
-                tintColor={colors.primary}
-              />
-            }
             ListEmptyComponent={
               <View
                 style={[
@@ -1606,13 +1687,6 @@ export default function ProspectingScreen() {
             keyExtractor={(item) => item.id}
             renderItem={renderEmailItem}
             contentContainerStyle={styles.listContent}
-            refreshControl={
-              <RefreshControl
-                refreshing={isRefreshing}
-                onRefresh={handleRefresh}
-                tintColor={colors.primary}
-              />
-            }
             ListEmptyComponent={
               <View
                 style={[

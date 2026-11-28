@@ -4,13 +4,13 @@
     "slug": "prospectra",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/app_icons/prospectra-light.png",
+    "icon": "./assets/app_icons/ic-launcher-light.png",
     "scheme": "prospectra",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": {
-        "light": "./assets/app_icons/prospectra-light.png",
-        "dark": "./assets/app_icons/prospectra-dark.png"
+        "light": "./assets/app_icons/ic-launcher-light.png",
+        "dark": "./assets/app_icons/ic-launcher-dark.png"
       }
     },
     "android": {

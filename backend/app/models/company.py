@@ -17,7 +17,7 @@ class CompanyEmail:
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     source: str = "scraped"  # 'scraped' | 'guessed'
-    is_reachable: Optional[str] = None  # 'safe' | 'risky' | 'invalid' | 'unknown'
+    is_reachable: Optional[str] = None  # 'safe' | 'risky' | 'mx_verified' | 'invalid' | 'unknown'
     is_role_account: Optional[bool] = None
     is_catch_all: Optional[bool] = None
 

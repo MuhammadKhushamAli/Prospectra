@@ -63,35 +63,29 @@ async def _count_pending(org_id: str, user_id: Optional[str] = None) -> int:
 
 
 async def _search_until_threshold(user_id: str, org_id: str, threshold: int) -> bool:
-    """Run the company-finder graph up to MAX_SEARCH_ATTEMPTS (3) total attempts until pending reaches threshold."""
+    """Run the threaded per-industry company discovery workflow until pending reaches threshold or round budget exhausts."""
     initial_pending = await _count_pending(org_id, user_id)
-    pending = initial_pending
-    attempts_used = 0
-
-    while pending < threshold and attempts_used < MAX_SEARCH_ATTEMPTS:
-        remaining_attempts = MAX_SEARCH_ATTEMPTS - attempts_used
-        result = await run_prospect_workflow(
-            user_id,
-            org_id,
-            max_attempts=remaining_attempts,
-        )
-        run_attempts = max(1, int((result or {}).get("search_attempts") or 1))
-        attempts_used += run_attempts
-        pending = await _count_pending(org_id, user_id)
-
+    if initial_pending >= threshold:
         logger.info(
-            f"[COMPANY SEARCH] Attempt budget {attempts_used}/{MAX_SEARCH_ATTEMPTS} "
-            f"for user={user_id}: pending={pending}/{threshold}."
+            f"[COMPANY SEARCH] User {user_id} already has {initial_pending}/{threshold} pending companies — skipping workflow."
         )
+        return True
 
-        if attempts_used >= MAX_SEARCH_ATTEMPTS:
-            logger.info(
-                f"[COMPANY SEARCH] Reached max search attempts ({attempts_used}/{MAX_SEARCH_ATTEMPTS}) "
-                f"for user={user_id} — terminating search."
-            )
-            break
+    result = await run_prospect_workflow(
+        user_id=user_id,
+        org_id=org_id,
+        max_attempts=MAX_SEARCH_ATTEMPTS,
+        threshold=threshold,
+    )
+    rounds_used = int((result or {}).get("search_attempts") or 0)
+    pending = await _count_pending(org_id, user_id)
 
-    return pending > initial_pending or pending >= threshold
+    logger.info(
+        f"[COMPANY SEARCH] Completed {rounds_used}/{MAX_SEARCH_ATTEMPTS} workflow round(s) "
+        f"for user={user_id}: pending={pending}/{threshold}."
+    )
+
+    return pending > initial_pending or pending >= threshold or bool((result or {}).get("threshold_met"))
 
 
 async def _trigger_search_if_below_threshold(user_id: str, org_id: str) -> Optional[str]:
