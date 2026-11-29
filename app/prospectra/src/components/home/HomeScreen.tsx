@@ -66,13 +66,13 @@ export default function HomeScreen() {
   // 0deg = Front face visible, 180deg = Back face visible
   const flipRotation = useSharedValue(0);
 
-  const startIdleRightSwipeAnimation = useCallback(() => {
+  const startIdleLeftSwipeAnimation = useCallback(() => {
     idleSwipeX.value = 0;
     idleSwipeX.value = withRepeat(
       withSequence(
         withDelay(
           1100,
-          withTiming(22, {
+          withTiming(-22, {
             duration: 500,
             easing: Easing.out(Easing.cubic),
           }),
@@ -97,7 +97,7 @@ export default function HomeScreen() {
       !isLogoutModalOpen &&
       !isLoggingOut
     ) {
-      startIdleRightSwipeAnimation();
+      startIdleLeftSwipeAnimation();
     } else {
       cancelAnimation(idleSwipeX);
     }
@@ -111,7 +111,7 @@ export default function HomeScreen() {
     isLogoutModalOpen,
     isLoggingOut,
     idleSwipeX,
-    startIdleRightSwipeAnimation,
+    startIdleLeftSwipeAnimation,
   ]);
 
   const complete =
@@ -180,7 +180,7 @@ export default function HomeScreen() {
       let realtimeChannel: ReturnType<ReturnType<typeof getSupabaseClient>["channel"]> | null = null;
       const supabase = getSupabaseClient();
 
-      // Immediately reset navigation state, swipe position, opacity & restart subtle right-swipe hint when returning to Home
+      // Immediately reset navigation state, swipe position, opacity & restart subtle left-swipe hint when returning to Home
       isNavigatingRef.current = false;
       setIsNavigating(false);
       setIsEditModalOpen(false);
@@ -188,7 +188,7 @@ export default function HomeScreen() {
       setIsLoggingOut(false);
       translateX.value = 0;
       cardOpacity.value = 1;
-      startIdleRightSwipeAnimation();
+      startIdleLeftSwipeAnimation();
 
       async function loadData(isBackgroundSync = false) {
         try {
@@ -316,7 +316,7 @@ export default function HomeScreen() {
           realtimeChannel = null;
         }
       };
-    }, [cardOpacity, flipRotation, startIdleRightSwipeAnimation, translateX]),
+    }, [cardOpacity, flipRotation, startIdleLeftSwipeAnimation, translateX]),
   );
 
   // Swipe threshold (~120px or ~35% of screen width)
@@ -348,9 +348,9 @@ export default function HomeScreen() {
     })
     .onEnd((event) => {
       "worklet";
-      if (event.translationX >= swipeThreshold) {
-        // Swipe right -> proceed to prospecting / onboarding
-        translateX.value = withTiming(screenWidth * 1.15, {
+      if (event.translationX <= -swipeThreshold) {
+        // Swipe left -> proceed to prospecting / onboarding
+        translateX.value = withTiming(-screenWidth * 1.15, {
           duration: 250,
           easing: Easing.out(Easing.cubic),
         });
@@ -359,8 +359,8 @@ export default function HomeScreen() {
             scheduleOnRN(navigateFromCard);
           }
         });
-      } else if (event.translationX <= -swipeThreshold) {
-        // Swipe left -> confirm logout (snap back cleanly if user cancels)
+      } else if (event.translationX >= swipeThreshold) {
+        // Swipe right -> confirm logout (snap back cleanly if user cancels)
         translateX.value = withSpring(0, {
           damping: 18,
           stiffness: 180,
@@ -375,7 +375,7 @@ export default function HomeScreen() {
           mass: 0.9,
         });
         cardOpacity.value = withSpring(1);
-        scheduleOnRN(startIdleRightSwipeAnimation);
+        scheduleOnRN(startIdleLeftSwipeAnimation);
       }
     });
 
@@ -449,8 +449,8 @@ export default function HomeScreen() {
   const logoutSwipeIndicatorStyle = useAnimatedStyle(() => {
     const opacity = interpolate(
       translateX.value,
-      [-swipeThreshold, -24, 0],
-      [1, 0.25, 0],
+      [0, 24, swipeThreshold],
+      [0, 0.25, 1],
       Extrapolation.CLAMP,
     );
     return { opacity };
@@ -459,8 +459,8 @@ export default function HomeScreen() {
   const prospectSwipeIndicatorStyle = useAnimatedStyle(() => {
     const opacity = interpolate(
       translateX.value,
-      [0, 24, swipeThreshold],
-      [0, 0.25, 1],
+      [-swipeThreshold, -24, 0],
+      [1, 0.25, 0],
       Extrapolation.CLAMP,
     );
     return { opacity };
@@ -502,8 +502,8 @@ export default function HomeScreen() {
           <Animated.View style={[styles.hintWrap, hintAnimatedStyle]}>
             <Text style={[styles.hintText, { color: colors.textSecondary }]}>
               {complete
-                ? "‹‹‹ Swipe left to logout  •  Swipe right to prospect ›››"
-                : "‹‹‹ Swipe left to logout  •  Swipe right to setup ›››"}
+                ? "‹‹‹ Swipe left to prospect  •  Swipe right to logout ›››"
+                : "‹‹‹ Swipe left to setup  •  Swipe right to logout ›››"}
             </Text>
           </Animated.View>
 

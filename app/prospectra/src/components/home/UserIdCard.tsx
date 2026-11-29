@@ -82,8 +82,8 @@ export function UserIdCard({
         accessibilityRole="button"
         accessibilityLabel={
           complete
-            ? `Prospectra ID card for ${profile?.name}, ${profile?.role} at ${profile?.organizationName}. Swipe right to open prospecting, or swipe left to log out.`
-            : "Profile not set up. Swipe right to complete your profile, or swipe left to log out."
+            ? `Prospectra ID card for ${profile?.name}, ${profile?.role} at ${profile?.organizationName}. Swipe left to open prospecting, or swipe right to log out.`
+            : "Profile not set up. Swipe left to complete your profile, or swipe right to log out."
         }
         accessibilityActions={[
           {
