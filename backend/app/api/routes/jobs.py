@@ -14,6 +14,9 @@ from app.api.routes.helpers.jobs_helpers import (
 )
 from app.core.arq_config import get_job_status
 from app.core.logging_config import get_node_logger
+from app.services.supabase import get_supabase_client
+from app.utils.constants.db_tables import USER_FCM_TOKENS_TABLE
+from app.utils.helpers.time_helpers import utc_now_iso
 
 router = APIRouter()
 ws_logger = get_node_logger("arq_worker")
@@ -41,6 +44,68 @@ class JobWebhookPayload(BaseModel):
     email_error: str | None = None
     verification_code: str | None = None
     timestamp: float | None = None
+
+
+class FcmTokenRegisterRequest(BaseModel):
+    token: str
+    org_id: str
+    fcm_token: str
+    platform: str = "android"
+
+
+class FcmTokenUnregisterRequest(BaseModel):
+    token: str
+    org_id: str
+    fcm_token: str
+
+
+@router.post("/notifications/fcm-token")
+async def register_fcm_token(body: FcmTokenRegisterRequest):
+    """Register or refresh a user's native FCM device token for backend push notifications."""
+    from app.api.auth import authorize_org_member
+
+    user_id = await authorize_org_member(body.token, body.org_id, require_verified=False)
+    clean_fcm = (body.fcm_token or "").strip()
+    if not clean_fcm:
+        raise HTTPException(status_code=400, detail="fcm_token is required")
+
+    supabase = await get_supabase_client()
+    await (
+        supabase.table(USER_FCM_TOKENS_TABLE)
+        .upsert(
+            {
+                "user_id": user_id,
+                "org_id": body.org_id,
+                "fcm_token": clean_fcm,
+                "platform": (body.platform or "android").strip().lower(),
+                "updated_at": utc_now_iso(),
+            },
+            on_conflict="user_id,fcm_token",
+        )
+        .execute()
+    )
+    return {"status": "registered", "org_id": body.org_id, "user_id": user_id}
+
+
+@router.post("/notifications/fcm-token/unregister")
+async def unregister_fcm_token(body: FcmTokenUnregisterRequest):
+    """Remove a device's FCM token on sign-out."""
+    from app.api.auth import authorize_org_member
+
+    user_id = await authorize_org_member(body.token, body.org_id, require_verified=False)
+    clean_fcm = (body.fcm_token or "").strip()
+    if not clean_fcm:
+        return {"status": "ignored"}
+
+    supabase = await get_supabase_client()
+    await (
+        supabase.table(USER_FCM_TOKENS_TABLE)
+        .delete()
+        .eq("user_id", user_id)
+        .eq("fcm_token", clean_fcm)
+        .execute()
+    )
+    return {"status": "unregistered"}
 
 
 @router.post("/webhooks/job-status")

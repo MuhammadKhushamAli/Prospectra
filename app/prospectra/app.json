@@ -20,7 +20,8 @@
         "monochromeImage": "./assets/app_icons/prospectra-mono.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.khusham_ali.prospectra"
+      "package": "com.khusham_ali.prospectra",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "output": "static",

@@ -6,7 +6,11 @@ import { getSupabaseClient } from "../../config/supabaseClient";
 import { TABLES } from "../../constants/tables";
 import { DB_KEYS } from "../../constants/dbKeys";
 import { resolveUserOrgMembership } from "../../services/onboarding/resolveUserOrgMembership";
-import { subscribeToJobWebhooks } from "../../services/jobWebhookService";
+import {
+  registerDeviceFcmToken,
+  subscribeToJobWebhooks,
+  unregisterDeviceFcmToken,
+} from "../../services/jobWebhookService";
 import {
   emitOrgVerificationCleared,
   fetchOrgVerificationStatus,
@@ -170,6 +174,9 @@ export default function OrgVerificationGateProvider({
         const resolvedOrgId = membership.orgId;
         setOrgId(resolvedOrgId);
         setIsFounder(!membership.isMember);
+
+        // Register native FCM token for backend push notifications
+        void registerDeviceFcmToken(resolvedOrgId);
 
         // Fast non-blocking DB status check + fire-and-forget async live DNS & SMTP check
         void syncVerificationStateFromBackend(resolvedOrgId);
@@ -366,6 +373,7 @@ export default function OrgVerificationGateProvider({
   }, []);
 
   const handleLogout = useCallback(async () => {
+    void unregisterDeviceFcmToken(activeOrgIdRef.current);
     try {
       await getSupabaseClient().auth.signOut();
     } catch {

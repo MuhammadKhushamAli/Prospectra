@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import asyncio
 from typing import Any
 
 from fastapi import WebSocket
 
 from app.core.logging_config import get_node_logger
 from app.models.job_models import JobWebhookPayload
+from app.services.fcm import send_fcm_for_webhook_payload
 from app.utils.helpers.time_helpers import unix_now
 
 logger = get_node_logger("arq_worker")
@@ -91,6 +93,13 @@ async def broadcast_job_webhook(payload: dict[str, Any]) -> int:
     logger.info(
         f"[WEBHOOK] Dispatched task={task_name} status={status} org_id={org_id} -> {delivered} connected client(s)"
     )
+
+    # Dispatch native FCM push notifications in background without delaying WebSocket broadcast
+    try:
+        asyncio.create_task(send_fcm_for_webhook_payload(dict(payload)))
+    except Exception:
+        pass
+
     return delivered
 
 
