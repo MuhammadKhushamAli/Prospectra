@@ -34,6 +34,7 @@ import {
 import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
 import { extractSelectableEmails } from "./CompanyDetailModal";
+import { formatQuotaResetLabel } from "./EmailSendQuotaBanner";
 import type { EmailDetailModalProps } from "../../types/prospecting";
 
 export default function EmailDetailModal({
@@ -171,7 +172,7 @@ export default function EmailDetailModal({
     ? emailQuota.dailyLimit <= 0
       ? `Sending paused due to high spam risk (${Math.round(emailQuota.spamRiskScore)}% risk · ${emailQuota.domainReputation}).`
       : emailQuota.thresholdMet
-        ? `Daily send limit reached (${emailQuota.sentToday}/${emailQuota.dailyLimit} sent today). Resets at 00:00 UTC.`
+        ? `Daily send limit reached (${emailQuota.sentToday}/${emailQuota.dailyLimit} sent today). ${formatQuotaResetLabel(emailQuota.resetsAtUtc)}.`
         : selectedCount > emailQuota.remainingToday
           ? `Selected ${selectedCount} recipient(s), but only ${emailQuota.remainingToday}/${emailQuota.dailyLimit} send(s) remaining today.`
           : `Quota: ${emailQuota.remainingToday} / ${emailQuota.dailyLimit} remaining today · Selecting ${selectedCount}`

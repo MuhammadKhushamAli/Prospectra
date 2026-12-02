@@ -98,7 +98,7 @@ async def send_email_endpoint(body: SendEmailApiRequest):
                     "code": "DAILY_EMAIL_LIMIT_EXCEEDED",
                     "message": (
                         f"Daily email send limit reached ({quota['sent_today']}/{quota['daily_limit']} sent today, "
-                        f"{quota['remaining_today']} remaining). Limit resets at 00:00 UTC."
+                        f"{quota['remaining_today']} remaining). Please wait for your daily quota to reset."
                     ),
                     **quota,
                 },

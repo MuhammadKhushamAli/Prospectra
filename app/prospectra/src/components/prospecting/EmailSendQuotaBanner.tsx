@@ -54,6 +54,35 @@ function formatReputationLabel(rawTier: string): string {
   return upper;
 }
 
+export function formatQuotaResetLabel(resetsAtUtc?: string | null): string {
+  const now = new Date();
+  const parsed = resetsAtUtc ? new Date(resetsAtUtc) : null;
+  const resetDate =
+    parsed && !Number.isNaN(parsed.getTime())
+      ? parsed
+      : new Date(
+          Date.UTC(
+            now.getUTCFullYear(),
+            now.getUTCMonth(),
+            now.getUTCDate() + 1,
+            0,
+            0,
+            0,
+          ),
+        );
+
+  const diffMs = Math.max(0, resetDate.getTime() - now.getTime());
+  const totalMinutes = Math.max(1, Math.round(diffMs / 60000));
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  const countdown = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+  const localTime = resetDate.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `Resets in ${countdown} (${localTime})`;
+}
+
 function getQuotaTones(quota: EmailQuotaStatus, colors: any) {
   const { dailyLimit, remainingToday, thresholdMet } = quota;
   const lowQuota =
@@ -465,7 +494,7 @@ export function EmailQuotaSideDrawer({
                     Domain reputation and spam risk are checked automatically
                     once every 24 hours (via Google Postmaster & DNS
                     deliverability). Each contact recipient counts as 1 send
-                    toward your daily quota, resetting at 00:00 UTC.
+                    toward your daily quota. {formatQuotaResetLabel(quota.resetsAtUtc)}.
                   </Text>
                 </View>
               </ScrollView>
@@ -694,15 +723,13 @@ export function EmailSendQuotaBanner({
                 styles.mainTitle,
                 { color: thresholdMet ? colors.error : colors.text },
               ]}
-              numberOfLines={1}
             >
               {mainLabel}
             </Text>
             <Text
               style={[styles.subText, { color: colors.textSecondary }]}
-              numberOfLines={1}
             >
-              Sent today: {sentToday} · Resets daily at 00:00 UTC
+              Sent today: {sentToday} · {formatQuotaResetLabel(quota.resetsAtUtc)}
             </Text>
           </View>
         </View>
@@ -815,7 +842,8 @@ const styles = StyleSheet.create({
   },
   drawerHeaderText: {
     flex: 1,
-    gap: 2,
+    minWidth: 0,
+    gap: 4,
   },
   drawerBody: {
     padding: tokens.spacing.lg,
@@ -888,7 +916,8 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontFamily: "DMSansSemiBold",
     fontSize: tokens.fontSize.md,
-    flex: 1,
+    lineHeight: 22,
+    flexShrink: 1,
   },
   modalCloseBtn: {
     width: 30,
@@ -951,17 +980,18 @@ const styles = StyleSheet.create({
   },
   textBlock: {
     flex: 1,
-    gap: 1,
+    minWidth: 0,
+    gap: 3,
   },
   mainTitle: {
     fontFamily: "DMSansSemiBold",
     fontSize: tokens.fontSize.xs,
-    lineHeight: 16,
+    lineHeight: 18,
   },
   subText: {
     fontFamily: "DMSans",
     fontSize: tokens.fontSize.xs - 1,
-    lineHeight: 14,
+    lineHeight: 16,
   },
   reputationPill: {
     paddingHorizontal: 8,

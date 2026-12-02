@@ -735,7 +735,8 @@ const styles = StyleSheet.create({
   },
   hintSlot: {
     width: "100%",
-    minHeight: 34,
+    minHeight: 28,
+    marginTop: -tokens.spacing.md,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
