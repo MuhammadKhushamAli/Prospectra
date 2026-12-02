@@ -22,6 +22,7 @@ import {
   type EmailProviderPresetOption,
 } from "../../constants/domain";
 import { checkUserOnboardingStatus } from "../../services/onboardingService";
+import { emitOrgVerificationCleared } from "../../services/orgVerificationGuardService";
 import PLoader from "../ui/PLoader";
 import {
   getEmailProvidersFromBackend,
@@ -114,7 +115,19 @@ export default function EmailVerificationScreen() {
 
           const status = await checkUserOnboardingStatus();
           if (!isMounted) return;
-          if (status.targetRoute !== "/email-verification" || !status.isDomainVerified) {
+          if (
+            status.targetRoute === "/auth" ||
+            status.targetRoute === "/organization-registration"
+          ) {
+            router.replace(status.targetRoute as any);
+            return;
+          }
+          if (!status.isDomainVerified) {
+            router.replace("/domain-verification" as any);
+            return;
+          }
+          if (status.isEmailVerified) {
+            emitOrgVerificationCleared();
             router.replace(status.targetRoute as any);
             return;
           }
@@ -180,6 +193,17 @@ export default function EmailVerificationScreen() {
               }
               if (savedEmailStatus) {
                 setEmailStatus(savedEmailStatus);
+                if (savedEmailStatus === "failed") {
+                  const failErrors = Array.isArray(savedEmailVerif?.errors)
+                    ? savedEmailVerif.errors.filter(Boolean).join(" ")
+                    : "";
+                  setNotification({
+                    variant: notificationVariant.error,
+                    message:
+                      failErrors ||
+                      "Sender email & SMTP verification failed. Please update your SMTP app password or settings and re-verify.",
+                  });
+                }
               }
               if (savedEmailVerif) {
                 setEmailDetails(savedEmailVerif);
@@ -285,6 +309,7 @@ export default function EmailVerificationScreen() {
       setEmailDetails(result);
 
       if (result.verified) {
+        emitOrgVerificationCleared();
         if (result.is_custom_provider) {
           const updatedProviders = await getEmailProvidersFromBackend();
           setProviders(updatedProviders);
@@ -376,7 +401,11 @@ export default function EmailVerificationScreen() {
             onChangeSmtpUsername={setSmtpUsername}
             onChangeSmtpPassword={setSmtpPassword}
             onVerifyEmail={handleVerifyEmail}
-            onContinueToDashboard={() => router.replace("/home")}
+            onContinueToDashboard={async () => {
+              emitOrgVerificationCleared();
+              const nextStatus = await checkUserOnboardingStatus();
+              router.replace(nextStatus.targetRoute as any);
+            }}
           />
           <DomainVerificationFooterLink onPress={handleBackToLogin} />
         </ScrollView>

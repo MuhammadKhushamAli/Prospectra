@@ -25,8 +25,10 @@ from app.utils.helpers.db_status_helpers import (
     revert_email_to_draft_safe,
 )
 from app.worker.helpers.worker_task_helpers import (
+    ensure_org_verified_for_worker_task,
     mark_job_done_and_notify,
     mark_job_failed_and_notify,
+    notify_org_verification_health,
     precheck_company_and_email_for_writer,
     shielded_notify_job_failure,
 )
@@ -63,6 +65,19 @@ async def search_companies_arq_task(
         status="in_progress",
         redis_conn=redis_conn,
     )
+
+    guard_status = await ensure_org_verified_for_worker_task(
+        org_id=org_id,
+        job_id=job_id,
+        task_name="search_companies_arq_task",
+        redis_conn=redis_conn,
+        user_id=user_id,
+        cleanup_coro_factory=lambda: release_user_search_lock(
+            user_id, job_id=job_id, redis_conn=redis_conn
+        ),
+    )
+    if guard_status is not None:
+        return guard_status
 
     try:
         succeeded = await _search_until_threshold(user_id, org_id, threshold)
@@ -140,6 +155,20 @@ async def write_email_arq_task(
         status="in_progress",
         redis_conn=redis_conn,
     )
+
+    guard_status = await ensure_org_verified_for_worker_task(
+        org_id=org_id,
+        job_id=job_id,
+        task_name="write_email_arq_task",
+        redis_conn=redis_conn,
+        user_id=user_id,
+        company_id=target_company_id,
+        cleanup_coro_factory=lambda: revert_company_status_to_pending(
+            target_company_id, org_id
+        ),
+    )
+    if guard_status is not None:
+        return guard_status
 
     precheck_status = await precheck_company_and_email_for_writer(
         target_company_id=target_company_id,
@@ -246,6 +275,18 @@ async def send_email_arq_task(
         redis_conn=redis_conn,
     )
 
+    guard_status = await ensure_org_verified_for_worker_task(
+        org_id=org_id,
+        job_id=job_id,
+        task_name="send_email_arq_task",
+        redis_conn=redis_conn,
+        company_id=company_id,
+        email_id=email_id,
+        cleanup_coro_factory=lambda: revert_email_to_draft_safe(email_id),
+    )
+    if guard_status is not None:
+        return guard_status
+
     try:
         result = await send_company_outreach_email(
             org_id=org_id,
@@ -311,6 +352,16 @@ async def check_email_replies_arq_task(
         redis_conn=redis_conn,
     )
 
+    if org_id:
+        guard_status = await ensure_org_verified_for_worker_task(
+            org_id=org_id,
+            job_id=job_id,
+            task_name="check_email_replies_arq_task",
+            redis_conn=redis_conn,
+        )
+        if guard_status is not None:
+            return guard_status
+
     try:
         detected = (
             await detect_replies_for_org(org_id)
@@ -359,6 +410,142 @@ async def send_org_invite_email_task(
     return await execute_send_org_invite_email(invite_id, inviter_user_id)
 
 
+async def check_org_reputation_arq_task(
+    ctx: dict[str, Any],
+    org_id: str,
+    founder_initial: bool = False,
+) -> str:
+    """ARQ job: Run Google Postmaster + DNS spam-risk assessment at most once per 24h for an org."""
+    from app.domain.reputation.reputation_service import check_and_persist_org_reputation
+
+    job_id = str(ctx.get("job_id") or f"reputation-{org_id}")
+    redis_conn = ctx.get("redis")
+    logger.info(
+        f"[ARQ WORKER] Picked up job '{job_id}' -> check_org_reputation_arq_task "
+        f"(org_id={org_id}, founder_initial={founder_initial})"
+    )
+    await update_job_status(
+        job_id=job_id,
+        task_name="check_org_reputation_arq_task",
+        status="in_progress",
+        redis_conn=redis_conn,
+    )
+    try:
+        await check_and_persist_org_reputation(org_id, founder_initial=founder_initial)
+        await update_job_status(
+            job_id=job_id,
+            task_name="check_org_reputation_arq_task",
+            status="done",
+            redis_conn=redis_conn,
+        )
+        return "done"
+    except Exception as exc:
+        logger.warning(f"[ARQ WORKER] Reputation check failed for org {org_id}: {exc}")
+        await update_job_status(
+            job_id=job_id,
+            task_name="check_org_reputation_arq_task",
+            status="failed",
+            error=str(exc),
+            redis_conn=redis_conn,
+        )
+        return "not_done"
+
+
+async def daily_reputation_sweep_arq_task(ctx: dict[str, Any]) -> str:
+    """ARQ cron job: Refresh Google Postmaster / DNS reputation for verified orgs not checked in >= 24h."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.domain.reputation.reputation_service import check_and_persist_org_reputation
+    from app.services.supabase import get_supabase_client
+    from app.utils.constants.db_tables import DOMAIN_VERIFICATION_TABLE, ORGANIZATIONS_TABLE
+
+    logger.info("[ARQ WORKER] Running daily_reputation_sweep_arq_task...")
+    try:
+        supabase = await get_supabase_client()
+        cutoff_iso = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+
+        dv_res = await (
+            supabase.table(DOMAIN_VERIFICATION_TABLE)
+            .select("org_id")
+            .eq("verification_status", "verified")
+            .execute()
+        )
+        verified_org_ids = {str(r["org_id"]) for r in (dv_res.data or []) if r.get("org_id")}
+        if not verified_org_ids:
+            return "done"
+
+        orgs_res = await (
+            supabase.table(ORGANIZATIONS_TABLE)
+            .select("id, last_reputation_check_at")
+            .execute()
+        )
+        due_org_ids: list[str] = []
+        for row in (orgs_res.data or []):
+            oid = str(row.get("id") or "")
+            if oid not in verified_org_ids:
+                continue
+            last_chk = row.get("last_reputation_check_at")
+            if not last_chk or str(last_chk) <= cutoff_iso:
+                due_org_ids.append(oid)
+
+        for oid in due_org_ids:
+            try:
+                await check_and_persist_org_reputation(oid, founder_initial=False, force=False)
+            except Exception as org_exc:
+                logger.warning(f"[ARQ WORKER] Daily reputation check error for org {oid}: {org_exc}")
+
+        logger.info(f"[ARQ WORKER] Daily reputation sweep checked {len(due_org_ids)} due org(s).")
+        return "done"
+    except Exception as exc:
+        logger.warning(f"[ARQ WORKER] daily_reputation_sweep_arq_task error: {exc}")
+        return "not_done"
+
+
+async def reverify_org_verification_arq_task(
+    ctx: dict[str, Any],
+    org_id: str,
+    user_id: str | None = None,
+) -> str:
+    """ARQ job: Asynchronously re-verify an organization's Domain DNS TXT + Email/SMTP and broadcast webhook."""
+    from app.domain.verification.reverify import reverify_org_domain_and_email
+
+    job_id = str(ctx.get("job_id") or f"reverify-org-{org_id}")
+    redis_conn = ctx.get("redis")
+    logger.info(
+        f"[ARQ WORKER] Picked up job '{job_id}' -> reverify_org_verification_arq_task "
+        f"(org_id={org_id}, user_id={user_id})"
+    )
+
+    await update_job_status(
+        job_id=job_id,
+        task_name="org_verification_check",
+        status="in_progress",
+        redis_conn=redis_conn,
+    )
+
+    try:
+        health = await reverify_org_domain_and_email(org_id)
+        return await notify_org_verification_health(
+            job_id=job_id,
+            health=health,
+            user_id=user_id,
+            redis_conn=redis_conn,
+            update_redis_job=True,
+        )
+    except Exception as exc:
+        logger.error(
+            f"[ARQ WORKER] Unexpected transient error during org re-verification for {org_id}: {exc}"
+        )
+        await update_job_status(
+            job_id=job_id,
+            task_name="org_verification_check",
+            status="failed",
+            error=str(exc),
+            redis_conn=redis_conn,
+        )
+        return "not_done"
+
+
 async def on_worker_startup(ctx: dict[str, Any]) -> None:
     """Lifecycle hook executed when the ARQ worker starts."""
     logger.info(f"[ARQ WORKER] Started listening on queue '{ARQ_QUEUE_NAME}'.")
@@ -378,11 +565,19 @@ class WorkerSettings:
         send_email_arq_task,
         check_email_replies_arq_task,
         send_org_invite_email_task,
+        reverify_org_verification_arq_task,
+        check_org_reputation_arq_task,
+        daily_reputation_sweep_arq_task,
     ]
     cron_jobs = [
         cron(
             check_email_replies_arq_task,
             minute=set(range(0, 60, 2)),
+            run_at_startup=False,
+        ),
+        cron(
+            daily_reputation_sweep_arq_task,
+            minute={15},
             run_at_startup=False,
         ),
     ]

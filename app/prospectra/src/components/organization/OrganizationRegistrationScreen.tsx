@@ -13,6 +13,7 @@ import { useTheme } from "../../hooks/useTheme";
 import { useOrganization } from "../../hooks/useOrganization";
 import { getSupabaseClient } from "../../config/supabaseClient";
 import { checkUserOnboardingStatus } from "../../services/onboardingService";
+import { triggerFounderInitialReputationCheck } from "../../services/emailQuotaService";
 import NotificationBanner from "../ui/NotificationBanner";
 import OrganizationRegistrationHeader from "./OrganizationRegistrationHeader";
 import OrganizationRegistrationForm from "./OrganizationRegistrationForm";
@@ -50,7 +51,9 @@ export default function OrganizationRegistrationScreen() {
   }) => {
     setNotification(null);
     try {
-      await registerOrganization(params);
+      const createdOrg = await registerOrganization(params);
+      // Run one-time initial domain reputation assessment on founder org registration (never invited members)
+      void triggerFounderInitialReputationCheck(createdOrg.id);
       setNotification({
         variant: notificationVariant.success,
         message: organizationRegistrationCopy.success,

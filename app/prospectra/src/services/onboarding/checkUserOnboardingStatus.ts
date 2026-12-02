@@ -80,33 +80,33 @@ export async function checkUserOnboardingStatus(): Promise<UserOnboardingStatus>
       };
     }
 
-    // 2. Domain & Email verification checks for founder / owner
-    // (Invited members bypass domain & email verification)
-    let domainVerified = true;
-    let emailVerified = true;
+    // 2. Domain & Email verification checks across the organization (founders & invited members)
+    const verification = await getVerificationCompletionStatus(supabase, orgId);
+    const domainVerified = verification.domainVerified;
+    const emailVerified = verification.emailVerified;
 
+    // Brand-new founders still in initial setup ('missing' or 'pending') go directly to the setup step.
+    // Once a check is marked 'failed' (or for invited members), proceed so OrgVerificationGateProvider
+    // displays the dedicated full-screen Verification Error Screen.
     if (!isMember) {
-      const verification = await getVerificationCompletionStatus(
-        supabase,
-        orgId,
-      );
-      domainVerified = verification.domainVerified;
-      emailVerified = verification.emailVerified;
-
-      if (!domainVerified) {
+      if (!domainVerified && verification.domainStatus !== "failed") {
         return {
           targetRoute: "/domain-verification",
           headline: null,
           orgName,
           isDomainVerified: false,
-          isEmailVerified: false,
+          isEmailVerified: emailVerified,
           hasProfile: false,
           hasProjects: false,
           hasTargetIndustries: false,
         };
       }
 
-      if (!emailVerified) {
+      if (
+        domainVerified &&
+        !emailVerified &&
+        verification.emailStatus !== "failed"
+      ) {
         return {
           targetRoute: "/email-verification",
           headline: null,

@@ -10,6 +10,13 @@ DEFAULT_SSL_SMTP_PORT = 465
 DEFAULT_IMAP_PORT = 993
 DEFAULT_EMAIL_SUBJECT = "Outreach Inquiry"
 DEFAULT_MESSAGE_ID_DOMAIN = "prospectra.ai"
+DEFAULT_DKIM_FALLBACK_SELECTORS: tuple[str, ...] = (
+    "google",
+    "default",
+    "selector1",
+    "selector2",
+    "k1",
+)
 
 EMAIL_REVIEW_MIN_SCORE = 70
 EMAIL_MAX_RETRY_ATTEMPTS = 3

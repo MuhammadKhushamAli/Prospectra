@@ -42,6 +42,7 @@ export default function EmailDetailModal({
   onClose,
   onViewCompany,
   associatedCompany,
+  emailQuota,
   onSendEmail,
   onRegenerateEmail,
   onSaveEditedEmail,
@@ -159,13 +160,31 @@ export default function EmailDetailModal({
       ? email.reply_count
       : repliesList.length;
 
+  const selectedCount = selectedRecipients.size;
+  const quotaBlocked = Boolean(
+    emailQuota &&
+      (emailQuota.dailyLimit <= 0 ||
+        emailQuota.thresholdMet ||
+        selectedCount > emailQuota.remainingToday),
+  );
+  const quotaWarningMessage = emailQuota
+    ? emailQuota.dailyLimit <= 0
+      ? `Sending paused due to high spam risk (${Math.round(emailQuota.spamRiskScore)}% risk · ${emailQuota.domainReputation}).`
+      : emailQuota.thresholdMet
+        ? `Daily send limit reached (${emailQuota.sentToday}/${emailQuota.dailyLimit} sent today). Resets at 00:00 UTC.`
+        : selectedCount > emailQuota.remainingToday
+          ? `Selected ${selectedCount} recipient(s), but only ${emailQuota.remainingToday}/${emailQuota.dailyLimit} send(s) remaining today.`
+          : `Quota: ${emailQuota.remainingToday} / ${emailQuota.dailyLimit} remaining today · Selecting ${selectedCount}`
+    : null;
+
   const handleSend = async () => {
     if (
       !onSendEmail ||
       isEmailSending ||
       isRegenerating ||
       isEmailSentOrReplied ||
-      selectedRecipients.size === 0
+      selectedRecipients.size === 0 ||
+      quotaBlocked
     )
       return;
     try {
@@ -807,30 +826,32 @@ export default function EmailDetailModal({
                       }}
                       hitSlop={6}
                       style={({ pressed }) => [
-                        styles.copyBtn,
+                        styles.editActionBtn,
                         {
                           backgroundColor: isEditing
-                            ? colors.primarySoft
-                            : colors.surface,
+                            ? colors.errorSoft
+                            : colors.primarySoft,
                           borderColor: isEditing
-                            ? colors.primaryBorder
-                            : colors.border,
-                          opacity: pressed ? 0.7 : 1,
+                            ? colors.errorBorder
+                            : colors.primaryBorder,
+                          opacity: pressed ? 0.78 : 1,
                         },
                       ]}
                     >
-                      <Edit3
-                        size={12}
-                        color={isEditing ? colors.primary : colors.textSecondary}
-                        strokeWidth={1.75}
-                      />
+                      {isEditing ? (
+                        <X size={13} color={colors.error} strokeWidth={2.1} />
+                      ) : (
+                        <Edit3
+                          size={13}
+                          color={colors.primary}
+                          strokeWidth={2.1}
+                        />
+                      )}
                       <Text
                         style={[
-                          styles.copyBtnText,
+                          styles.editActionBtnText,
                           {
-                            color: isEditing
-                              ? colors.primary
-                              : colors.textSecondary,
+                            color: isEditing ? colors.error : colors.primary,
                           },
                         ]}
                       >
@@ -925,23 +946,61 @@ export default function EmailDetailModal({
                 <Text style={[styles.cardSectionTitle, { color: colors.text }]}>
                   Email Body
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={handleCopyBody}
-                  hitSlop={6}
-                  style={({ pressed }) => [
-                    styles.copyBtn,
-                    {
-                      backgroundColor: copiedBody
-                        ? colors.successSoft
-                        : colors.surface,
-                      borderColor: copiedBody
-                        ? colors.successBorder
-                        : colors.border,
-                      opacity: pressed ? 0.7 : 1,
-                    },
-                  ]}
-                >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  {!isEditing &&
+                  !isEmailSending &&
+                  !isEmailSentOrReplied &&
+                  onSaveEditedEmail ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setEditedSubject(subjectText);
+                        setEditedBody(bodyText);
+                        setIsEditing(true);
+                      }}
+                      hitSlop={6}
+                      style={({ pressed }) => [
+                        styles.editActionBtn,
+                        {
+                          backgroundColor: colors.primarySoft,
+                          borderColor: colors.primaryBorder,
+                          opacity: pressed ? 0.78 : 1,
+                        },
+                      ]}
+                    >
+                      <Edit3
+                        size={13}
+                        color={colors.primary}
+                        strokeWidth={2.1}
+                      />
+                      <Text
+                        style={[
+                          styles.editActionBtnText,
+                          { color: colors.primary },
+                        ]}
+                      >
+                        Edit
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={handleCopyBody}
+                    hitSlop={6}
+                    style={({ pressed }) => [
+                      styles.copyBtn,
+                      {
+                        backgroundColor: copiedBody
+                          ? colors.successSoft
+                          : colors.surface,
+                        borderColor: copiedBody
+                          ? colors.successBorder
+                          : colors.border,
+                        opacity: pressed ? 0.7 : 1,
+                      },
+                    ]}
+                  >
                   {copiedBody ? (
                     <Check
                       size={12}
@@ -968,6 +1027,7 @@ export default function EmailDetailModal({
                     {copiedBody ? "Copied" : "Copy Body"}
                   </Text>
                 </Pressable>
+                </View>
               </View>
               {isEditing ? (
                 <View style={{ gap: 10 }}>
@@ -1098,6 +1158,36 @@ export default function EmailDetailModal({
                 </View>
               ) : null}
 
+              {quotaWarningMessage && !isEmailSentOrReplied && !isEmailSending ? (
+                <View
+                  style={[
+                    styles.actionFeedbackBox,
+                    {
+                      backgroundColor: quotaBlocked
+                        ? colors.errorSoft
+                        : colors.primarySoft,
+                      borderColor: quotaBlocked
+                        ? colors.errorBorder
+                        : colors.primaryBorder,
+                    },
+                  ]}
+                >
+                  {quotaBlocked ? (
+                    <ShieldAlert size={14} color={colors.error} strokeWidth={1.75} />
+                  ) : (
+                    <ShieldCheck size={14} color={colors.primary} strokeWidth={1.75} />
+                  )}
+                  <Text
+                    style={[
+                      styles.actionFeedbackText,
+                      { color: quotaBlocked ? colors.error : colors.primary },
+                    ]}
+                  >
+                    {quotaWarningMessage}
+                  </Text>
+                </View>
+              ) : null}
+
               <View style={styles.actionButtonsRow}>
                 {isEmailSending ? (
                   <View
@@ -1164,16 +1254,20 @@ export default function EmailDetailModal({
                     onPress={handleSend}
                     disabled={
                       isRegenerating ||
-                      selectedRecipients.size === 0
+                      selectedRecipients.size === 0 ||
+                      quotaBlocked
                     }
                     style={({ pressed }) => [
                       styles.sendActionBtn,
                       {
-                        backgroundColor: colors.primary,
+                        backgroundColor: quotaBlocked
+                          ? colors.error
+                          : colors.primary,
                         opacity:
                           pressed ||
                           isRegenerating ||
-                          selectedRecipients.size === 0
+                          selectedRecipients.size === 0 ||
+                          quotaBlocked
                             ? 0.55
                             : 1,
                       },
@@ -1190,9 +1284,13 @@ export default function EmailDetailModal({
                         { color: colors.onPrimary },
                       ]}
                     >
-                      {selectedRecipients.size > 1
-                        ? `Send to ${selectedRecipients.size} Recipients`
-                        : "Send Email"}
+                      {emailQuota && emailQuota.thresholdMet
+                        ? "Daily Limit Reached"
+                        : quotaBlocked
+                          ? "Exceeds Remaining Quota"
+                          : selectedRecipients.size > 1
+                            ? `Send to ${selectedRecipients.size} Recipients`
+                            : "Send Email"}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -1751,6 +1849,21 @@ const styles = StyleSheet.create({
   },
   copyBtnText: {
     fontFamily: "DMSansMedium",
+    fontSize: tokens.fontSize.xs,
+    lineHeight: 16,
+  },
+  editActionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: tokens.radius.sm,
+    borderWidth: 1,
+    ...tokens.shadow.sm,
+  },
+  editActionBtnText: {
+    fontFamily: "DMSansSemiBold",
     fontSize: tokens.fontSize.xs,
     lineHeight: 16,
   },

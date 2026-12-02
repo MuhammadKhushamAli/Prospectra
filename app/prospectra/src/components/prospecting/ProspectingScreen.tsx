@@ -60,14 +60,20 @@ import type {
   CompanyProspect,
   EmailFilter,
   EmailProspect,
+  EmailQuotaStatus,
   ProspectingRole,
   ProspectingTab,
 } from "../../types/prospecting";
+import {
+  fetchUserEmailQuota,
+  subscribeToEmailQuotaRealtime,
+} from "../../services/emailQuotaService";
 import CompanyDetailModal from "./CompanyDetailModal";
 import EmailDetailModal from "./EmailDetailModal";
 import { CompanyCard } from "./CompanyCard";
 import { EmailCard } from "./EmailCard";
 import { ProspectingKpiStrip } from "./ProspectingKpiStrip";
+import { EmailQuotaSideDrawer } from "./EmailSendQuotaBanner";
 import { CompanyFilterBar } from "./CompanyFilterBar";
 import { EmailFilterBar } from "./EmailFilterBar";
 import { CountrySelectField } from "./CountrySelectField";
@@ -113,6 +119,7 @@ export default function ProspectingScreen() {
 
   const [companies, setCompanies] = useState<CompanyProspect[]>([]);
   const [emails, setEmails] = useState<EmailProspect[]>([]);
+  const [emailQuota, setEmailQuota] = useState<EmailQuotaStatus | null>(null);
   const [countries, setCountries] = useState<CountryOption[]>(() =>
     getCachedCountries(),
   );
@@ -219,6 +226,17 @@ export default function ProspectingScreen() {
       setOrgId(data.orgId);
       setCurrentUserId(data.currentUserId);
       setSelectedCountry(data.selectedCountry ?? null);
+      if (data.orgId && data.currentUserId) {
+        const effectiveQuotaUser =
+          data.role === "founder" && targetMemberId && targetMemberId.trim()
+            ? targetMemberId.trim()
+            : data.currentUserId;
+        void fetchUserEmailQuota(data.orgId, effectiveQuotaUser).then(
+          (q) => {
+            if (q) setEmailQuota(q);
+          },
+        );
+      }
     } finally {
       setIsLoading(false);
     }
@@ -958,10 +976,51 @@ export default function ProspectingScreen() {
     }
   };
 
+  const quotaUserId =
+    userRole === "founder" && targetMemberId && targetMemberId.trim()
+      ? targetMemberId.trim()
+      : currentUserId;
+
+  // Live Realtime updates on organizations & organization_members quota counters
+  useEffect(() => {
+    if (!orgId || !quotaUserId) return;
+    const refreshQuota = () => {
+      void fetchUserEmailQuota(orgId, quotaUserId).then((q) => {
+        if (q) setEmailQuota(q);
+      });
+    };
+    refreshQuota();
+    return subscribeToEmailQuotaRealtime(orgId, quotaUserId, refreshQuota);
+  }, [orgId, quotaUserId]);
+
   const handleSendEmail = async (
     email: EmailProspect,
     selectedRecipients?: string[],
   ) => {
+    const recipientCount =
+      selectedRecipients && selectedRecipients.length > 0
+        ? selectedRecipients.length
+        : email.recipient_emails && email.recipient_emails.length > 0
+          ? email.recipient_emails.length
+          : 1;
+
+    if (emailQuota) {
+      if (emailQuota.dailyLimit <= 0) {
+        pushAppNotification(
+          "error",
+          `Email sending is paused due to high spam risk (Domain reputation: ${emailQuota.domainReputation}).`,
+        );
+        return;
+      }
+      if (emailQuota.thresholdMet || recipientCount > emailQuota.remainingToday) {
+        pushAppNotification(
+          "error",
+          `Daily email limit reached (${emailQuota.sentToday}/${emailQuota.dailyLimit} sent today, ${emailQuota.remainingToday} remaining).`,
+        );
+        return;
+      }
+    }
+
     // Optimistically move email to the 'Sending' section immediately
     const sendingEmail: EmailProspect = {
       ...email,
@@ -1008,6 +1067,11 @@ export default function ProspectingScreen() {
         "success",
         res.message || "Sending outreach email...",
       );
+      if (orgId && quotaUserId) {
+        void fetchUserEmailQuota(orgId, quotaUserId).then((q) => {
+          if (q) setEmailQuota(q);
+        });
+      }
     } catch (err: any) {
       // Revert back to Pending ('draft') if queuing failed
       const revertedEmail: EmailProspect = {
@@ -1019,10 +1083,20 @@ export default function ProspectingScreen() {
       );
       setSelectedEmail(revertedEmail);
 
+      if (orgId && quotaUserId) {
+        void fetchUserEmailQuota(orgId, quotaUserId).then((q) => {
+          if (q) setEmailQuota(q);
+        });
+      }
+
+      const rawDetail = err?.response?.data?.detail;
       const errMsg =
-        err?.response?.data?.detail ||
-        err?.message ||
-        "Failed to send email. Please verify your SMTP settings.";
+        typeof rawDetail === "object" && rawDetail?.message
+          ? String(rawDetail.message)
+          : typeof rawDetail === "string"
+            ? rawDetail
+            : err?.message ||
+              "Failed to send email. Please verify your SMTP settings.";
       pushAppNotification("error", errMsg);
     }
   };
@@ -1938,6 +2012,7 @@ export default function ProspectingScreen() {
             ? getAssociatedCompanyForEmail(selectedEmail.company_id)
             : null
         }
+        emailQuota={emailQuota}
         onViewCompany={(company) => {
           setSelectedEmail(null);
           setSelectedCompany(company);
@@ -1946,6 +2021,9 @@ export default function ProspectingScreen() {
         onRegenerateEmail={handleRegenerateEmail}
         onSaveEditedEmail={handleSaveEditedEmail}
       />
+
+      {/* Always-visible Right-Side Pull-Out Quota & Reputation Drawer */}
+      <EmailQuotaSideDrawer quota={emailQuota} colors={colors} />
     </SafeAreaView>
   );
 }

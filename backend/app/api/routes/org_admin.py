@@ -6,7 +6,7 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.dependencies import get_actor, get_bearer_token
+from app.api.dependencies import get_actor, get_bearer_token, get_verified_actor
 from app.api.helpers.auth_helpers import extract_user_from_token
 from app.api.routes.helpers.org_admin_helpers import (
     ActorMeResponse,
@@ -52,7 +52,7 @@ async def get_actor_me(actor: ActorContext = Depends(get_actor)):
 
 
 @router.get("/org/{org_id}/members", response_model=List[OrgMemberRecord])
-async def get_members_endpoint(actor: ActorContext = Depends(get_actor)):
+async def get_members_endpoint(actor: ActorContext = Depends(get_verified_actor)):
     """List all members and founders of the organization with allowed actions."""
     return await list_members(actor)
 
@@ -61,7 +61,7 @@ async def get_members_endpoint(actor: ActorContext = Depends(get_actor)):
 async def change_role_endpoint(
     user_id: str,
     body: ChangeRoleRequest,
-    actor: ActorContext = Depends(get_actor),
+    actor: ActorContext = Depends(get_verified_actor),
 ):
     """Update a member's role (applied immediately by owner; creates approval request if non-owner founder promoting)."""
     result = await change_member_role(
@@ -79,7 +79,7 @@ async def change_role_endpoint(
 @router.delete("/org/{org_id}/members/{user_id}", response_model=AdminActionResponse)
 async def remove_member_endpoint(
     user_id: str,
-    actor: ActorContext = Depends(get_actor),
+    actor: ActorContext = Depends(get_verified_actor),
 ):
     """Remove a teammate from the organization (immediate by any founder)."""
     result = await remove_member(actor=actor, target_user_id=user_id)
@@ -90,7 +90,7 @@ async def remove_member_endpoint(
 
 
 @router.get("/org/{org_id}/invites", response_model=List[OrgInviteRecord])
-async def get_invites_endpoint(actor: ActorContext = Depends(get_actor)):
+async def get_invites_endpoint(actor: ActorContext = Depends(get_verified_actor)):
     """List pending invitations for the organization."""
     return await list_invites(actor)
 
@@ -98,7 +98,7 @@ async def get_invites_endpoint(actor: ActorContext = Depends(get_actor)):
 @router.post("/org/{org_id}/invites", response_model=AdminActionResponse)
 async def create_invite_endpoint(
     body: InviteMemberRequest,
-    actor: ActorContext = Depends(get_actor),
+    actor: ActorContext = Depends(get_verified_actor),
 ):
     """Invite a teammate whose email matches the verified organization domain (immediate email dispatch)."""
     result = await create_invite(actor=actor, email=body.email)
@@ -112,7 +112,7 @@ async def create_invite_endpoint(
 @router.delete("/org/{org_id}/invites/{invite_id}", response_model=AdminActionResponse)
 async def revoke_invite_endpoint(
     invite_id: str,
-    actor: ActorContext = Depends(get_actor),
+    actor: ActorContext = Depends(get_verified_actor),
 ):
     """Revoke an active invitation."""
     result = await revoke_invite(actor=actor, invite_id=invite_id)
@@ -123,13 +123,13 @@ async def revoke_invite_endpoint(
 
 
 @router.get("/org/{org_id}/approvals", response_model=List[OrgApprovalRecord])
-async def get_owner_approvals_endpoint(actor: ActorContext = Depends(get_actor)):
+async def get_owner_approvals_endpoint(actor: ActorContext = Depends(get_verified_actor)):
     """Retrieve all pending approval requests (accessible only to organization owner)."""
     return await list_approvals_for_owner(actor)
 
 
 @router.get("/org/{org_id}/my-requests", response_model=List[OrgApprovalRecord])
-async def get_my_requests_endpoint(actor: ActorContext = Depends(get_actor)):
+async def get_my_requests_endpoint(actor: ActorContext = Depends(get_verified_actor)):
     """Retrieve requests submitted by the current actor to inspect decision status."""
     return await list_my_requests(actor)
 
@@ -137,7 +137,7 @@ async def get_my_requests_endpoint(actor: ActorContext = Depends(get_actor)):
 @router.post("/org/{org_id}/approvals/{approval_id}/approve", response_model=AdminActionResponse)
 async def approve_request_endpoint(
     approval_id: str,
-    actor: ActorContext = Depends(get_actor),
+    actor: ActorContext = Depends(get_verified_actor),
 ):
     """Organization owner approves a role promotion request."""
     result = await approve_request(actor=actor, approval_id=approval_id)
@@ -152,7 +152,7 @@ async def approve_request_endpoint(
 async def reject_request_endpoint(
     approval_id: str,
     body: RejectApprovalRequest | None = None,
-    actor: ActorContext = Depends(get_actor),
+    actor: ActorContext = Depends(get_verified_actor),
 ):
     """Organization owner rejects a role promotion request."""
     note = body.note if body else None
@@ -167,7 +167,7 @@ async def reject_request_endpoint(
 @router.get("/org/{org_id}/members/{user_id}/companies", response_model=List[Dict[str, Any]])
 async def get_member_companies_endpoint(
     user_id: str,
-    actor: ActorContext = Depends(get_actor),
+    actor: ActorContext = Depends(get_verified_actor),
 ):
     """Inspect companies searched and discovered by a specific team member."""
     return await list_member_companies(actor=actor, target_user_id=user_id)
@@ -176,7 +176,7 @@ async def get_member_companies_endpoint(
 @router.get("/org/{org_id}/members/{user_id}/emails", response_model=List[Dict[str, Any]])
 async def get_member_emails_endpoint(
     user_id: str,
-    actor: ActorContext = Depends(get_actor),
+    actor: ActorContext = Depends(get_verified_actor),
 ):
     """Inspect outreach emails sent by a specific team member."""
     return await list_member_emails(actor=actor, target_user_id=user_id)

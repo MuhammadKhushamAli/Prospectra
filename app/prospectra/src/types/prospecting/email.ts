@@ -1,4 +1,5 @@
 import type { CompanyProspect } from "./company";
+import type { EmailQuotaStatus } from "./prospecting";
 
 export type EmailFilter = "pending" | "sending" | "sent";
 
@@ -65,6 +66,7 @@ export interface EmailDetailModalProps {
   onClose: () => void;
   onViewCompany?: (company: CompanyProspect) => void;
   associatedCompany?: CompanyProspect | null;
+  emailQuota?: EmailQuotaStatus | null;
   onSendEmail?: (
     email: EmailProspect,
     selectedRecipients?: string[],

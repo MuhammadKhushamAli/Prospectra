@@ -13,6 +13,7 @@ import { StyleSheet, useColorScheme, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { theme } from "../constants/theme";
+import OrgVerificationGateProvider from "../components/verification/OrgVerificationGateProvider";
 import { preloadCountries } from "../services/countriesService";
 import SplashScreen from "./splashScreen/splashScreen";
 
@@ -88,7 +89,9 @@ export default function RootLayout() {
             ]}
           />
         </View>
-        <Slot />
+        <OrgVerificationGateProvider>
+          <Slot />
+        </OrgVerificationGateProvider>
         {showSplash ? <SplashScreen onFinish={() => setShowSplash(false)} /> : null}
       </GestureHandlerRootView>
     </ThemeProvider>

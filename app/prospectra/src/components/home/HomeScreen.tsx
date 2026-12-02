@@ -32,11 +32,17 @@ import { useTheme } from "../../hooks/useTheme";
 import { getSupabaseClient } from "../../config/supabaseClient";
 import { TABLES } from "../../constants/tables";
 import { checkUserOnboardingStatus } from "../../services/onboardingService";
+import { fetchUserEmailQuota } from "../../services/emailQuotaService";
 import { formatDisplayName, isProfileComplete } from "../../services/profileService";
 import { fetchUserIdCardProfile } from "../../helpers/home/homeCardHelpers";
+import type { EmailQuotaStatus } from "../../types/prospecting";
 import type { UserIdCardProfile } from "../../types/profile";
 import type { UserOnboardingStatus } from "../../types/onboarding";
 import PLoader from "../ui/PLoader";
+import {
+  EmailQuotaDetailModal,
+  EmailQuotaNavPill,
+} from "../prospecting/EmailSendQuotaBanner";
 import { UserIdCard } from "./UserIdCard";
 import { TeamManagementButton } from "./TeamManagementButton";
 import { CardEditModal } from "./CardEditModal";
@@ -49,6 +55,8 @@ export default function HomeScreen() {
   const [onboardingStatus, setOnboardingStatus] =
     useState<UserOnboardingStatus | null>(null);
   const [isFounder, setIsFounder] = useState(false);
+  const [emailQuota, setEmailQuota] = useState<EmailQuotaStatus | null>(null);
+  const [showQuotaModal, setShowQuotaModal] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isNavigating, setIsNavigating] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -223,12 +231,17 @@ export default function HomeScreen() {
 
           const { data: memberData } = await supabase
             .from(TABLES.ORGANIZATION_MEMBERS)
-            .select("role")
+            .select("role, org_id")
             .eq("user_id", user.id)
             .limit(1)
             .maybeSingle();
 
           setIsFounder(memberData?.role === "founder");
+          if (memberData?.org_id) {
+            void fetchUserEmailQuota(memberData.org_id, user.id).then((q) => {
+              if (isMounted && q) setEmailQuota(q);
+            });
+          }
 
           if (!isBackgroundSync) {
             const nowComplete =
@@ -278,6 +291,30 @@ export default function HomeScreen() {
                   const nextRow: any = payload.new;
                   if (nextRow && typeof nextRow.role === "string") {
                     setIsFounder(nextRow.role === "founder");
+                  }
+                  if (nextRow?.org_id) {
+                    void fetchUserEmailQuota(nextRow.org_id, user.id).then(
+                      (q) => {
+                        if (isMounted && q) setEmailQuota(q);
+                      },
+                    );
+                  }
+                },
+              )
+              .on(
+                "postgres_changes",
+                {
+                  event: "UPDATE",
+                  schema: "public",
+                  table: TABLES.ORGANIZATIONS,
+                },
+                (payload: any) => {
+                  if (!isMounted) return;
+                  const orgRow: any = payload.new;
+                  if (orgRow?.id) {
+                    void fetchUserEmailQuota(orgRow.id, user.id).then((q) => {
+                      if (isMounted && q) setEmailQuota(q);
+                    });
                   }
                 },
               )
@@ -550,7 +587,22 @@ export default function HomeScreen() {
             colors={colors}
           />
         )}
+
+        <View style={{ marginTop: tokens.spacing.xs }}>
+          <EmailQuotaNavPill
+            quota={emailQuota}
+            colors={colors}
+            onPress={() => setShowQuotaModal(true)}
+          />
+        </View>
       </View>
+
+      <EmailQuotaDetailModal
+        visible={showQuotaModal}
+        quota={emailQuota}
+        colors={colors}
+        onClose={() => setShowQuotaModal(false)}
+      />
 
       <CardEditModal
         visible={isEditModalOpen}

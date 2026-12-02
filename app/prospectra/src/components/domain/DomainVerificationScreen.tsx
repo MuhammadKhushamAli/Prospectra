@@ -22,6 +22,7 @@ import { getSupabaseClient } from "../../config/supabaseClient";
 import { TABLES } from "../../constants/tables";
 import { DB_KEYS } from "../../constants/dbKeys";
 import { checkUserOnboardingStatus } from "../../services/onboardingService";
+import { emitOrgVerificationCleared } from "../../services/orgVerificationGuardService";
 import PLoader from "../ui/PLoader";
 import { resolveUserOrgId } from "../../services/domainService";
 import NotificationBanner from "../ui/NotificationBanner";
@@ -63,8 +64,20 @@ export default function DomainVerificationScreen() {
         try {
           const status = await checkUserOnboardingStatus();
           if (!isMounted) return;
-          if (status.targetRoute !== "/domain-verification") {
+          if (
+            status.targetRoute === "/auth" ||
+            status.targetRoute === "/organization-registration"
+          ) {
             router.replace(status.targetRoute as any);
+            return;
+          }
+          if (status.isDomainVerified) {
+            if (status.isEmailVerified) {
+              emitOrgVerificationCleared();
+              router.replace(status.targetRoute as any);
+            } else {
+              router.replace("/email-verification" as any);
+            }
             return;
           }
 
@@ -90,6 +103,12 @@ export default function DomainVerificationScreen() {
               const recAny = rec as Record<string, any>;
               setActiveDomain(recAny.domain || "");
               setCurrentStatus(recAny.verification_status);
+              if (recAny.verification_status === "failed") {
+                setNotification({
+                  variant: notificationVariant.error,
+                  message: `DNS TXT verification record (_prospectra.${recAny.domain || "domain"}) could not be verified. Add or restore the TXT record below, then check verification status.`,
+                });
+              }
               const dns = (recAny.dns_records || {}) as Record<string, any>;
               const savedMailbox =
                 recAny.smtp_username || dns?.smtp_config?.smtp_username || "";
@@ -149,7 +168,13 @@ export default function DomainVerificationScreen() {
           variant: notificationVariant.success,
           message: domainVerificationCopy.success,
         });
-        router.replace("/email-verification" as any);
+        const nextStatus = await checkUserOnboardingStatus();
+        if (nextStatus.isDomainVerified && nextStatus.isEmailVerified) {
+          emitOrgVerificationCleared();
+          router.replace(nextStatus.targetRoute as any);
+        } else {
+          router.replace("/email-verification" as any);
+        }
       } else {
         setNotification({
           variant: notificationVariant.success,
@@ -192,7 +217,13 @@ export default function DomainVerificationScreen() {
           variant: notificationVariant.success,
           message: domainVerificationCopy.success,
         });
-        router.replace("/email-verification" as any);
+        const nextStatus = await checkUserOnboardingStatus();
+        if (nextStatus.isDomainVerified && nextStatus.isEmailVerified) {
+          emitOrgVerificationCleared();
+          router.replace(nextStatus.targetRoute as any);
+        } else {
+          router.replace("/email-verification" as any);
+        }
       } else {
         setNotification({
           variant: notificationVariant.success,

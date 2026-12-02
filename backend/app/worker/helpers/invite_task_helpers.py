@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.logging_config import get_node_logger
+from app.domain.verification.reverify import get_org_verification_health_from_db
 from app.email.credentials import fetch_org_email_credentials
 from app.email.smtp_sender import dispatch_outreach_emails
 from app.organization.helpers.invite_email_helpers import (
@@ -14,6 +15,7 @@ from app.organization.helpers.invite_email_helpers import (
 from app.organization.helpers.invites_db_helpers import fetch_invite_by_id
 from app.services.supabase import get_supabase_client
 from app.utils.constants.db_tables import ORGANIZATIONS_TABLE, USER_PROFILES_TABLE
+from app.worker.helpers.worker_task_helpers import notify_org_verification_health
 
 logger = get_node_logger("worker_invite_task")
 
@@ -34,6 +36,19 @@ async def execute_send_org_invite_email(
     org_id = str(invite["org_id"])
     target_email = str(invite["email"]).strip()
     token = str(invite["token"])
+
+    health = await get_org_verification_health_from_db(org_id, supabase=supabase)
+    if not health.is_fully_verified:
+        logger.warning(
+            f"[INVITE TASK] Blocking invite email {invite_id} for unverified org {org_id}: {health.verification_code}"
+        )
+        await notify_org_verification_health(
+            job_id=f"verify-guard-invite-{invite_id}",
+            health=health,
+            user_id=inviter_user_id,
+            update_redis_job=False,
+        )
+        return "org_not_verified"
 
     # Fetch organization name
     org_name = "Your Team"

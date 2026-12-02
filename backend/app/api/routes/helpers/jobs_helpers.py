@@ -55,10 +55,18 @@ async def broadcast_job_webhook(payload: dict[str, Any]) -> int:
 
     task_name = str(payload.get("task_name") or "")
     user_id = str(payload.get("user_id") or "")
-    event_key = f"{task_name}:{user_id}" if user_id else task_name
+    event_key = (
+        task_name
+        if task_name == "org_verification_check"
+        else (f"{task_name}:{user_id}" if user_id else task_name)
+    )
     status = str(payload.get("status") or "").lower()
     if task_name:
-        if status == "started":
+        if task_name == "org_verification_check" and status in {"started", "done"}:
+            for existing_key in list(_RECENT_TERMINAL_EVENTS[org_id].keys()):
+                if existing_key == "org_verification_check" or existing_key.startswith("org_verification_check:"):
+                    _RECENT_TERMINAL_EVENTS[org_id].pop(existing_key, None)
+        elif status == "started":
             _RECENT_TERMINAL_EVENTS[org_id].pop(event_key, None)
         elif status in _TERMINAL_STATUSES:
             _RECENT_TERMINAL_EVENTS[org_id][event_key] = {

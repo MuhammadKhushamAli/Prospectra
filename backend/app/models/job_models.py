@@ -40,6 +40,11 @@ class JobWebhookPayload(DictCompatibleDataclass):
     replied_at: Optional[str] = None
     replies: Optional[List[dict[str, Any]]] = None
     error: Optional[str] = None
+    domain_verified: Optional[bool] = None
+    email_verified: Optional[bool] = None
+    domain_error: Optional[str] = None
+    email_error: Optional[str] = None
+    verification_code: Optional[str] = None
 
 
 @dataclass(slots=True)

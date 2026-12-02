@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "711015025758",
+    "project_id": "prospectra-329bf",
+    "storage_bucket": "prospectra-329bf.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:711015025758:android:d1563ce6dda3cb1748b8cf",
+        "android_client_info": {
+          "package_name": "com.khusham_ali.prospectra"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAvqUB1KuvcBKuviLumpkyzgpND2_12Yxc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

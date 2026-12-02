@@ -5,6 +5,22 @@ export type ProspectingTab = "companies" | "emails";
 
 export type ProspectingRole = "founder" | "member";
 
+export type DomainReputationTier = "HIGH" | "MEDIUM" | "WARMING_UP" | "LOW" | "BAD";
+
+export interface EmailQuotaStatus {
+  orgId: string;
+  userId: string;
+  dailyLimit: number;
+  sentToday: number;
+  remainingToday: number;
+  thresholdMet: boolean;
+  domainReputation: DomainReputationTier | string;
+  spamRiskScore: number;
+  lastReputationCheckAt?: string | null;
+  totalEmailsSentCount?: number;
+  resetsAtUtc?: string | null;
+}
+
 export interface ProspectingData {
   companies: CompanyProspect[];
   emails: EmailProspect[];
@@ -14,6 +30,7 @@ export interface ProspectingData {
   orgName?: string | null;
   orgDomain?: string | null;
   selectedCountry?: string | null;
+  emailQuota?: EmailQuotaStatus | null;
 }
 
 export interface SearchCompanyRequest {
@@ -60,6 +77,7 @@ export interface JobWebhookEvent {
     | "send_email_arq_task"
     | "check_email_replies_arq_task"
     | "email_reply_detected"
+    | "org_verification_check"
     | string;
   org_id: string;
   user_id?: string | null;
@@ -81,5 +99,16 @@ export interface JobWebhookEvent {
     | "error";
   message: string;
   error?: string | null;
+  domain_verified?: boolean | null;
+  email_verified?: boolean | null;
+  domain_error?: string | null;
+  email_error?: string | null;
+  verification_code?:
+    | "VERIFIED"
+    | "DOMAIN_NOT_VERIFIED"
+    | "EMAIL_NOT_VERIFIED"
+    | "DOMAIN_AND_EMAIL_NOT_VERIFIED"
+    | string
+    | null;
   timestamp?: number;
 }

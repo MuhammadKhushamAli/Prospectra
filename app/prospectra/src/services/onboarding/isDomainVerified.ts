@@ -3,8 +3,13 @@ import { TABLES } from "../../constants/tables";
 import { DB_KEYS } from "../../constants/dbKeys";
 
 export interface VerificationCompletionStatus {
+  hasRecord: boolean;
   domainVerified: boolean;
   emailVerified: boolean;
+  domainStatus: string;
+  emailStatus: string;
+  domainError: string | null;
+  emailError: string | null;
 }
 
 /**
@@ -21,18 +26,62 @@ export async function getVerificationCompletionStatus(
     .limit(1)
     .maybeSingle();
 
-  if (!domainRec || domainRec.verification_status !== "verified") {
-    return { domainVerified: false, emailVerified: false };
+  if (!domainRec) {
+    return {
+      hasRecord: false,
+      domainVerified: false,
+      emailVerified: false,
+      domainStatus: "missing",
+      emailStatus: "missing",
+      domainError: "Organization domain ownership has not been verified yet.",
+      emailError: "Sender email and SMTP configuration have not been verified yet.",
+    };
   }
 
   const recAny = domainRec as Record<string, any>;
-  const emailStatus =
+  const domainStatus = String(recAny.verification_status || "pending")
+    .trim()
+    .toLowerCase();
+  const domainVerified = domainStatus === "verified";
+
+  const emailDetails =
+    recAny.email_verification_details ||
+    recAny.dns_records?.email_verification ||
+    null;
+  const emailStatus = String(
     recAny.email_verification_status ||
-    recAny.dns_records?.email_verification?.status;
+      emailDetails?.status ||
+      (emailDetails?.verified === true ? "verified" : "pending"),
+  )
+    .trim()
+    .toLowerCase();
+  const emailVerified = emailStatus === "verified";
+
+  const domainError = !domainVerified
+    ? domainStatus === "failed"
+      ? `DNS TXT verification record (_prospectra.${recAny.domain || "domain"}) could not be verified.`
+      : `Domain ownership for ${recAny.domain || "your domain"} is not verified.`
+    : null;
+
+  const rawErrors = Array.isArray(emailDetails?.errors)
+    ? emailDetails.errors.filter((e: unknown) => Boolean(e && String(e).trim()))
+    : [];
+  const emailError = !emailVerified
+    ? rawErrors.length > 0
+      ? rawErrors.join("; ")
+      : emailStatus === "failed"
+        ? "Sender email & SMTP authentication failed. Please check your SMTP credentials."
+        : "Sender email & SMTP configuration is not verified."
+    : null;
 
   return {
-    domainVerified: true,
-    emailVerified: emailStatus === "verified",
+    hasRecord: true,
+    domainVerified,
+    emailVerified,
+    domainStatus,
+    emailStatus,
+    domainError,
+    emailError,
   };
 }
 

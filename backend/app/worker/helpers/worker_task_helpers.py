@@ -7,10 +7,103 @@ from typing import Any, Awaitable, Callable
 
 from app.core.arq_config import trigger_job_webhook, update_job_status
 from app.core.logging_config import get_node_logger
+from app.domain.verification.reverify import (
+    OrgVerificationHealth,
+    get_org_verification_health_from_db,
+)
 from app.services.supabase import get_supabase_client
 from app.utils.constants.db_tables import COMPANIES_TABLE, EMAILS_TABLE
 
 logger = get_node_logger("arq_worker")
+
+
+async def notify_org_verification_health(
+    job_id: str,
+    health: OrgVerificationHealth,
+    user_id: str | None = None,
+    redis_conn: Any | None = None,
+    update_redis_job: bool = True,
+) -> str:
+    """Update Redis job status (optional) and fire `org_verification_check` webhook."""
+    status = "done" if health.is_fully_verified else "failed"
+    err = None if health.is_fully_verified else health.message
+
+    if update_redis_job:
+        try:
+            await update_job_status(
+                job_id=job_id,
+                task_name="org_verification_check",
+                status=status,
+                error=err,
+                redis_conn=redis_conn,
+            )
+        except Exception as exc:
+            logger.error(f"[ARQ WORKER] Redis status update failed for {job_id}: {exc}")
+
+    try:
+        await trigger_job_webhook(
+            job_id=job_id,
+            task_name="org_verification_check",
+            org_id=health.org_id,
+            user_id=user_id,
+            status=status,
+            message=health.message,
+            error=err,
+            domain_verified=health.domain_verified,
+            email_verified=health.email_verified,
+            domain_error=health.domain_error,
+            email_error=health.email_error,
+            verification_code=health.verification_code,
+        )
+    except Exception as exc:
+        logger.error(f"[ARQ WORKER] org_verification_check webhook failed for {job_id}: {exc}")
+
+    return "done" if health.is_fully_verified else "not_done"
+
+
+async def ensure_org_verified_for_worker_task(
+    *,
+    org_id: str,
+    job_id: str,
+    task_name: str,
+    redis_conn: Any | None = None,
+    user_id: str | None = None,
+    company_id: str | None = None,
+    email_id: str | None = None,
+    cleanup_coro_factory: Callable[[], Awaitable[Any]] | None = None,
+) -> str | None:
+    """Return None when `org_id` is verified; otherwise run cleanup, broadcast failure webhooks, and return 'not_done'."""
+    health = await get_org_verification_health_from_db(org_id)
+    if health.is_fully_verified:
+        return None
+
+    logger.warning(
+        f"[ARQ WORKER] Blocking {task_name} ({job_id}) for unverified org {org_id}: code={health.verification_code}"
+    )
+    if cleanup_coro_factory is not None:
+        try:
+            await cleanup_coro_factory()
+        except Exception as cleanup_exc:
+            logger.warning(f"[ARQ WORKER] Verification-block cleanup failed for {job_id}: {cleanup_exc}")
+
+    await notify_org_verification_health(
+        job_id=f"verify-guard-{job_id}",
+        health=health,
+        user_id=user_id,
+        redis_conn=redis_conn,
+        update_redis_job=False,
+    )
+    return await mark_job_failed_and_notify(
+        job_id=job_id,
+        task_name=task_name,
+        org_id=org_id,
+        user_id=user_id,
+        company_id=company_id,
+        email_id=email_id,
+        message=health.message,
+        error=health.verification_code,
+        redis_conn=redis_conn,
+    )
 
 
 async def precheck_company_and_email_for_writer(

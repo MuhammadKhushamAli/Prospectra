@@ -22,6 +22,8 @@ from app.utils.constants.arq_constants import (
     ARQ_QUEUE_NAME,
     BACKEND_INTERNAL_URL,
     JOB_STATUS_PREFIX,
+    ORG_VERIFY_COOLDOWN_PREFIX,
+    ORG_VERIFY_COOLDOWN_SECONDS,
     USER_ACTIVE_SEARCH_PREFIX,
     WEBHOOK_JOB_STATUS_PATH,
 )
@@ -108,6 +110,11 @@ async def trigger_job_webhook(
     replied_at: str | None = None,
     replies: list[dict[str, Any]] | None = None,
     error: str | None = None,
+    domain_verified: bool | None = None,
+    email_verified: bool | None = None,
+    domain_error: str | None = None,
+    email_error: str | None = None,
+    verification_code: str | None = None,
 ) -> None:
     """Send a job lifecycle webhook event ('started', 'done', 'failed') to the backend webhook endpoint."""
     webhook = JobWebhookPayload(
@@ -126,6 +133,11 @@ async def trigger_job_webhook(
         status=status,
         message=message,
         error=error,
+        domain_verified=domain_verified,
+        email_verified=email_verified,
+        domain_error=domain_error,
+        email_error=email_error,
+        verification_code=verification_code,
         timestamp=unix_now(),
     )
     try:
@@ -326,6 +338,36 @@ async def release_user_search_lock(
         logger.warning(f"[ARQ LOCK] Failed to release search lock for user {user_id}: {exc}")
 
 
+async def acquire_org_verify_cooldown(
+    org_id: str,
+    ttl_seconds: int = ORG_VERIFY_COOLDOWN_SECONDS,
+    force: bool = False,
+    redis_conn: Any | None = None,
+) -> bool:
+    """Acquire a short per-org cooldown before running live DNS/SMTP re-verification.
+
+    Returns True when a new check should run, or False if checked within `ttl_seconds`
+    (unless `force=True`). If Redis is unavailable, returns True so fallback execution runs.
+    """
+    if not org_id or not org_id.strip():
+        return False
+    pool = redis_conn or await get_arq_pool()
+    if pool is None:
+        return True
+
+    key = f"{ORG_VERIFY_COOLDOWN_PREFIX}{org_id.strip()}"
+    ttl = max(5, int(ttl_seconds))
+    try:
+        if force:
+            await pool.set(key, "1", ex=ttl)
+            return True
+        acquired = await pool.set(key, "1", ex=ttl, nx=True)
+        return bool(acquired)
+    except Exception as exc:
+        logger.warning(f"[ARQ COOLDOWN] Failed checking verify cooldown for org {org_id}: {exc}")
+        return True
+
+
 __all__ = [
     "ARQ_JOB_TIMEOUT_SECONDS",
     "ARQ_KEEP_RESULT_SECONDS",
@@ -333,8 +375,11 @@ __all__ = [
     "ARQ_QUEUE_NAME",
     "BACKEND_INTERNAL_URL",
     "JOB_STATUS_PREFIX",
+    "ORG_VERIFY_COOLDOWN_PREFIX",
+    "ORG_VERIFY_COOLDOWN_SECONDS",
     "USER_ACTIVE_SEARCH_PREFIX",
     "WEBHOOK_JOB_STATUS_PATH",
+    "acquire_org_verify_cooldown",
     "acquire_user_search_lock",
     "close_arq_pool",
     "enqueue_arq_job",

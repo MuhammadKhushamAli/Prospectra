@@ -23,6 +23,7 @@ import { router } from "expo-router";
 import { validateLogin, validateSignup } from "../../validation/authValidation";
 import { getErrorMessage } from "../../utils/getErrorMessage";
 import { checkUserOnboardingStatus } from "../../services/onboardingService";
+import { triggerAsyncOrgVerificationRecheck } from "../../services/orgVerificationGuardService";
 import NotificationBanner from "../ui/NotificationBanner";
 import PLoader from "../ui/PLoader";
 import AuthFooterLink from "./AuthFooterLink";
@@ -89,6 +90,8 @@ export default function AuthScreen() {
     setIsSubmitting(true);
     try {
       await login(credentials);
+      // Fire-and-forget live Domain DNS + Email/SMTP verification without making the user wait
+      void triggerAsyncOrgVerificationRecheck(null, false);
       const status = await checkUserOnboardingStatus();
       router.replace(status.targetRoute as any);
     } catch (error) {

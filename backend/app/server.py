@@ -17,6 +17,7 @@ from app.api.routes.domain import router as domain_router  # noqa: E402
 from app.api.routes.jobs import router as jobs_router  # noqa: E402
 from app.api.routes.org_admin import router as org_admin_router  # noqa: E402
 from app.api.routes.outreach import router as outreach_router  # noqa: E402
+from app.api.routes.reputation import router as reputation_router  # noqa: E402
 from app.api.routes.write_email import router as write_email_router  # noqa: E402
 from app.core.arq_config import close_arq_pool, get_arq_pool  # noqa: E402
 
@@ -32,6 +33,8 @@ _ROUTE_PURPOSES: tuple[tuple[str, str], ...] = (
     ("/api/v1/verify-email", "Sender Email SMTP/IMAP Verification"),
     ("/api/v1/domain-status", "Domain Verification Status"),
     ("/api/v1/email-providers", "Email Providers Lookup"),
+    ("/api/v1/org-verification/", "Organization Verification Health"),
+    ("/api/v1/reputation/", "Domain Reputation & Daily Email Quota"),
     ("/api/v1/webhooks/job-status", "ARQ Worker Job Status Webhook"),
     ("/api/v1/jobs/", "Check Background Job Status"),
     ("/api/v1/orgs/", "Organization / Team Management"),
@@ -105,3 +108,4 @@ app.include_router(domain_router, prefix="/api/v1")
 app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(outreach_router, prefix="/api/v1")
 app.include_router(org_admin_router, prefix="/api/v1")
+app.include_router(reputation_router, prefix="/api/v1")

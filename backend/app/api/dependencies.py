@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import Depends, Header, HTTPException
 
+from app.api.helpers.verification_guard import require_org_verified
 from app.organization.actor import resolve_actor_context
 from app.organization.models import ActorContext
 
@@ -36,4 +37,14 @@ async def get_actor(
     return await resolve_actor_context(token=token, org_id=org_id)
 
 
-__all__ = ["get_actor", "get_bearer_token"]
+async def get_verified_actor(
+    org_id: str,
+    token: str = Depends(get_bearer_token),
+) -> ActorContext:
+    """Resolve ActorContext and enforce that both Domain DNS and Email/SMTP are verified."""
+    actor = await resolve_actor_context(token=token, org_id=org_id)
+    await require_org_verified(org_id)
+    return actor
+
+
+__all__ = ["get_actor", "get_bearer_token", "get_verified_actor"]

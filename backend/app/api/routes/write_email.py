@@ -44,6 +44,10 @@ async def write_email(body: WriteEmailRequest):
     """Authenticate member, verify company can have email written, and enqueue email generation job."""
     try:
         authenticated_user_id = await authorize_org_member(body.token, body.org_id)
+    except HTTPException:
+        if body.target_company_id:
+            await revert_company_status_to_pending(body.target_company_id, body.org_id)
+        raise
     except Exception as auth_err:
         if body.target_company_id:
             await revert_company_status_to_pending(body.target_company_id, body.org_id)

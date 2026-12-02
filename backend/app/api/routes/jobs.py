@@ -35,6 +35,11 @@ class JobWebhookPayload(BaseModel):
     replied_at: str | None = None
     replies: list[dict[str, Any]] | None = None
     error: str | None = None
+    domain_verified: bool | None = None
+    email_verified: bool | None = None
+    domain_error: str | None = None
+    email_error: str | None = None
+    verification_code: str | None = None
     timestamp: float | None = None
 
 

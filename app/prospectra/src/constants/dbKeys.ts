@@ -14,6 +14,14 @@ export const DB_KEYS = {
   NAME: "name",
   ROLE: "role",
   PENDING_THRESHOLD: "pending_threshold",
+  DOMAIN_REPUTATION: "domain_reputation",
+  SPAM_RISK_SCORE: "spam_risk_score",
+  DAILY_EMAIL_LIMIT_PER_USER: "daily_email_limit_per_user",
+  LAST_REPUTATION_CHECK_AT: "last_reputation_check_at",
+  DAILY_EMAILS_SENT_COUNT: "daily_emails_sent_count",
+  EMAILS_COUNT_DATE: "emails_count_date",
+  TOTAL_EMAILS_SENT_COUNT: "total_emails_sent_count",
+  LAST_EMAIL_SENT_AT: "last_email_sent_at",
 
   // Profile & User
   FULL_NAME: "full_name",
