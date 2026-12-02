@@ -22,6 +22,7 @@ from app.organization import (
     change_member_role,
     claim_invite_for_user,
     create_invite,
+    get_member_activity_summary,
     list_approvals_for_owner,
     list_invites,
     list_member_companies,
@@ -32,7 +33,12 @@ from app.organization import (
     remove_member,
     revoke_invite,
 )
-from app.organization.models import OrgApprovalRecord, OrgInviteRecord, OrgMemberRecord
+from app.organization.models import (
+    OrgApprovalRecord,
+    OrgInviteRecord,
+    OrgMemberRecord,
+    OrgMemberSummaryRecord,
+)
 from app.services.supabase import get_supabase_client
 
 router = APIRouter(tags=["organization-admin"])
@@ -162,6 +168,15 @@ async def reject_request_endpoint(
         message=result.message,
         approval_id=result.approval_id,
     )
+
+
+@router.get("/org/{org_id}/members/{user_id}/summary", response_model=OrgMemberSummaryRecord)
+async def get_member_summary_endpoint(
+    user_id: str,
+    actor: ActorContext = Depends(get_verified_actor),
+):
+    """Return aggregated company/email counts, daily email limit, and targeted country for a teammate."""
+    return await get_member_activity_summary(actor=actor, target_user_id=user_id)
 
 
 @router.get("/org/{org_id}/members/{user_id}/companies", response_model=List[Dict[str, Any]])

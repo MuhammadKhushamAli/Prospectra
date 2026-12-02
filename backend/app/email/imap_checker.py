@@ -89,6 +89,7 @@ async def detect_replies_for_org(org_id: str) -> list[DetectedReply]:
                 replied_at=latest_date_iso,
                 reply_count=len(replies_list),
                 replies=replies_list,
+                user_id=sent.get("sent_by_user_id"),
             )
 
             detected.extend(

@@ -83,6 +83,20 @@ def can_decide_approval(actor: ActorContext) -> Tuple[bool, str]:
     return True, ""
 
 
+def can_see_member_in_list(
+    actor: ActorContext,
+    target_is_owner: bool,
+    target_role: str,
+) -> bool:
+    """Owner sees other founders and members; non-owner founders see ONLY members."""
+    if not actor.is_founder:
+        return False
+    if actor.is_owner:
+        return True
+    # Non-owner founders can only see members (never other founders or the owner)
+    return not target_is_owner and target_role == ROLE_MEMBER
+
+
 def can_view_teammate_data(
     actor: ActorContext,
     target_is_owner: bool,
@@ -108,9 +122,10 @@ def compute_allowed_actions(
     if not actor.is_founder:
         return actions
 
-    # Data inspection
+    # Summary / counts inspection
     can_view, _ = can_view_teammate_data(actor, target_is_owner, target_role)
     if can_view:
+        actions.append("view_summary")
         actions.append("view_companies")
         actions.append("view_emails")
 
@@ -144,6 +159,7 @@ __all__ = [
     "can_decide_approval",
     "can_invite",
     "can_remove_member",
+    "can_see_member_in_list",
     "can_view_teammate_data",
     "compute_allowed_actions",
 ]

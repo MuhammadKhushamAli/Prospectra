@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from app.organization.models import ActorContext, OrgMemberRecord
-from app.organization.policies import compute_allowed_actions
+from app.organization.policies import can_see_member_in_list, compute_allowed_actions
 from app.utils.constants.db_tables import (
     ORGANIZATIONS_TABLE,
     ORGANIZATION_MEMBERS_TABLE,
@@ -79,6 +79,8 @@ async def fetch_org_members_with_profiles(
         prof = profile_map.get(u_id) or {}
         role = str(m.get("role") or "member")
         is_owner = (owner_id is not None) and (u_id == owner_id)
+        if not can_see_member_in_list(actor, is_owner, role):
+            continue
         has_pending = u_id in pending_target_ids
 
         allowed = compute_allowed_actions(

@@ -44,7 +44,7 @@ async def get_sent_emails_for_org(org_id: str) -> list[dict[str, Any]]:
     try:
         res = await (
             supabase.table(EMAILS_TABLE)
-            .select("id, company_id, subject, recipient_email, recipient_emails, message_id, status, companies(name, domain)")
+            .select("id, company_id, sent_by_user_id, subject, recipient_email, recipient_emails, message_id, status, companies(name, domain)")
             .eq("sent_by_org_id", org_id)
             .eq("status", "sent")
             .execute()
@@ -139,6 +139,7 @@ async def broadcast_reply_notification(
     replied_at: str | None = None,
     reply_count: int = 1,
     replies: list[dict[str, Any]] | None = None,
+    user_id: str | None = None,
 ) -> None:
     """Broadcast a webhook event to connected frontend clients when a reply is detected."""
     now_iso = replied_at or utc_now_iso()
@@ -147,6 +148,7 @@ async def broadcast_reply_notification(
         job_id=f"reply-{email_id}",
         task_name="email_reply_detected",
         org_id=org_id,
+        user_id=user_id,
         status="done",
         company_id=company_id,
         email_id=email_id,
@@ -164,6 +166,7 @@ async def broadcast_reply_notification(
         job_id=f"reply-{email_id}",
         task_name="email_reply_detected",
         org_id=org_id,
+        user_id=user_id,
         company_id=company_id,
         email_id=email_id,
         reply_count=reply_count,

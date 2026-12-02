@@ -113,6 +113,7 @@ async def send_email_endpoint(body: SendEmailApiRequest):
         effective_recipients,
         body.custom_subject,
         body.custom_body,
+        authenticated_user_id,
     )
     if job_id is None:
         await _set_email_status_safe(body.email_id, "draft")
@@ -144,7 +145,7 @@ async def send_email_endpoint(body: SendEmailApiRequest):
 async def check_replies_endpoint(body: CheckRepliesApiRequest):
     """Authenticate member and enqueue an IMAP reply detection job on the ARQ worker."""
     try:
-        await authorize_org_member(body.token, body.org_id)
+        authenticated_user_id = await authorize_org_member(body.token, body.org_id)
     except HTTPException:
         raise
     except Exception as auth_err:
@@ -162,6 +163,7 @@ async def check_replies_endpoint(body: CheckRepliesApiRequest):
             job_id=job_id,
             task_name="check_email_replies_arq_task",
             org_id=body.org_id,
+            user_id=authenticated_user_id,
             message="Checking mailbox for new replies...",
         )
     )

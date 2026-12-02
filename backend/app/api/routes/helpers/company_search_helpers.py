@@ -183,6 +183,7 @@ async def handle_accept_company_status(
             job_id=email_job_id,
             task_name="write_email_arq_task",
             org_id=org_id,
+            user_id=effective_user_id,
             company_id=company_id,
             message="Outreach email generation started...",
         )

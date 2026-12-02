@@ -61,3 +61,24 @@ export interface AdminActionResult {
   message: string;
   approval_id?: string | null;
 }
+
+export interface OrgMemberSummary {
+  user_id: string;
+  org_id: string;
+  role: OrgRole;
+  full_name: string | null;
+  email: string | null;
+  targeted_country: string | null;
+  pending_companies_count: number;
+  approved_companies_count: number;
+  rejected_companies_count: number;
+  replied_companies_count: number;
+  draft_emails_count: number;
+  sent_emails_count: number;
+  replied_emails_count: number;
+  daily_email_limit: number;
+  emails_sent_today: number;
+  emails_remaining_today: number;
+  domain_reputation: string | null;
+  spam_risk_score: number | null;
+}

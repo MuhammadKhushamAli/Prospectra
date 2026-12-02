@@ -84,6 +84,7 @@ async def write_email(body: WriteEmailRequest):
             job_id=job_id,
             task_name="write_email_arq_task",
             org_id=body.org_id,
+            user_id=effective_user_id,
             company_id=body.target_company_id,
             message=started_msg,
         )

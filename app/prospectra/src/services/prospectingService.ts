@@ -424,13 +424,9 @@ export async function fetchProspectingData(
     // Non-fatal if domain verification query fails
   }
 
-  // 3. Determine effective user ID:
-  // If founder explicitly views a teammate (targetUserId provided), query for that teammate.
-  // Otherwise (simple prospect screen or member role), query strictly for currentUserId.
-  const effectiveUserId =
-    role === "founder" && targetUserId && targetUserId.trim()
-      ? targetUserId.trim()
-      : currentUserId;
+  // 3. Always scope prospecting queries strictly to the signed-in user.
+  // Founders/owners inspect teammate counts and limits via the backend summary endpoint.
+  const effectiveUserId = currentUserId;
 
   // Fetch the selected target country from user_profiles in Supabase
   const selectedCountry = await fetchUserSelectedCountry(

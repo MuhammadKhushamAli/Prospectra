@@ -12,6 +12,7 @@ import type {
   OrgApproval,
   OrgInvite,
   OrgMember,
+  OrgMemberSummary,
   OrgRole,
 } from "../types/admin";
 
@@ -176,78 +177,16 @@ export async function claimInviteOnSignup(): Promise<{
   }
 }
 
-export async function fetchMemberCompanies(
+export async function fetchMemberSummary(
   orgId: string,
   userId: string,
-): Promise<any[]> {
-  try {
-    const headers = await getAuthHeaders();
-    const res = await axios.get(
-      `${getBaseUrl()}/api/v1/org/${orgId}/members/${userId}/companies`,
-      { headers },
-    );
-    if (res.data) return res.data;
-  } catch {
-    // Backend endpoint fallback to direct Supabase query
-  }
-
-  const supabase = getSupabaseClient();
-  let compRows: any[] | null = null;
-  try {
-    const res = await supabase
-      .from(TABLES.COMPANIES)
-      .select("*")
-      .eq("org_id", orgId)
-      .or(`discovered_by_user_id.eq.${userId},user_id.eq.${userId}`)
-      .order("created_at", { ascending: false });
-    if (!res.error && res.data) {
-      compRows = res.data;
-    }
-  } catch {
-    // Fallback
-  }
-
-  if (!compRows || compRows.length === 0) {
-    try {
-      const res = await supabase
-        .from(TABLES.COMPANIES)
-        .select("*")
-        .eq("org_id", orgId)
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false });
-      if (res.data) compRows = res.data;
-    } catch {
-      // ignore
-    }
-  }
-
-  return compRows || [];
-}
-
-export async function fetchMemberEmails(
-  orgId: string,
-  userId: string,
-): Promise<any[]> {
-  try {
-    const headers = await getAuthHeaders();
-    const res = await axios.get(
-      `${getBaseUrl()}/api/v1/org/${orgId}/members/${userId}/emails`,
-      { headers },
-    );
-    if (res.data) return res.data;
-  } catch {
-    // Backend endpoint fallback to direct Supabase query
-  }
-
-  const supabase = getSupabaseClient();
-  const { data: emailRows } = await supabase
-    .from(TABLES.EMAILS)
-    .select("*, companies(name, domain)")
-    .eq("sent_by_org_id", orgId)
-    .eq("sent_by_user_id", userId)
-    .order("created_at", { ascending: false });
-
-  return emailRows || [];
+): Promise<OrgMemberSummary> {
+  const headers = await getAuthHeaders();
+  const res = await axios.get<OrgMemberSummary>(
+    `${getBaseUrl()}/api/v1/org/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/summary`,
+    { headers },
+  );
+  return res.data;
 }
 
 export const adminService = {
@@ -304,12 +243,11 @@ export const adminService = {
     return rejectRequest(orgId, approvalId, note);
   },
   claimInviteOnSignup,
-  fetchMemberCompanies: async (userId: string, explicitOrgId?: string): Promise<any[]> => {
+  fetchMemberSummary: async (
+    userId: string,
+    explicitOrgId?: string,
+  ): Promise<OrgMemberSummary> => {
     const orgId = explicitOrgId || (await resolveCurrentOrgId());
-    return fetchMemberCompanies(orgId, userId);
-  },
-  fetchMemberEmails: async (userId: string, explicitOrgId?: string): Promise<any[]> => {
-    const orgId = explicitOrgId || (await resolveCurrentOrgId());
-    return fetchMemberEmails(orgId, userId);
+    return fetchMemberSummary(orgId, userId);
   },
 };

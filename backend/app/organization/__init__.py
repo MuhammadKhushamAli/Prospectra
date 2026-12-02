@@ -13,7 +13,11 @@ from .invites_service import (
     list_invites,
     revoke_invite,
 )
-from .member_data_service import list_member_companies, list_member_emails
+from .member_data_service import (
+    get_member_activity_summary,
+    list_member_companies,
+    list_member_emails,
+)
 from .members_service import change_member_role, list_members, remove_member
 from .models import (
     ActorContext,
@@ -22,6 +26,7 @@ from .models import (
     OrgApprovalRecord,
     OrgInviteRecord,
     OrgMemberRecord,
+    OrgMemberSummaryRecord,
 )
 from .policies import (
     can_access_admin,
@@ -52,6 +57,9 @@ __all__ = [
     "compute_allowed_actions",
     "create_invite",
     "list_approvals_for_owner",
+    "OrgMemberRecord",
+    "OrgMemberSummaryRecord",
+    "get_member_activity_summary",
     "list_invites",
     "list_member_companies",
     "list_member_emails",

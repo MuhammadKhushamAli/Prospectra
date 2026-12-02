@@ -91,6 +91,30 @@ class OrgActivityEventRecord(DictCompatibleDataclass):
 
 
 @dataclass
+class OrgMemberSummaryRecord(DictCompatibleDataclass):
+    """Privacy-preserving counts, quota limits, and targeted country for a teammate."""
+
+    user_id: str
+    org_id: str
+    role: str
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+    targeted_country: Optional[str] = None
+    pending_companies_count: int = 0
+    approved_companies_count: int = 0
+    rejected_companies_count: int = 0
+    replied_companies_count: int = 0
+    draft_emails_count: int = 0
+    sent_emails_count: int = 0
+    replied_emails_count: int = 0
+    daily_email_limit: int = 25
+    emails_sent_today: int = 0
+    emails_remaining_today: int = 25
+    domain_reputation: str = "WARMING_UP"
+    spam_risk_score: float = 20.0
+
+
+@dataclass
 class AdminActionResult(DictCompatibleDataclass):
     """Standard response for admin operations (applied directly or submitted for approval)."""
 
@@ -108,4 +132,5 @@ __all__ = [
     "OrgApprovalRecord",
     "OrgInviteRecord",
     "OrgMemberRecord",
+    "OrgMemberSummaryRecord",
 ]

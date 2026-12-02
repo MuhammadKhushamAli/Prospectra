@@ -1,147 +1,110 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  FlatList,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   useColorScheme,
   View,
 } from "react-native";
-import { Building2, ExternalLink, Globe, Mail, Send, X } from "lucide-react-native";
+import {
+  Building2,
+  CheckCircle2,
+  Clock,
+  Globe,
+  Mail,
+  ShieldAlert,
+  X,
+} from "lucide-react-native";
 
 import { useTheme } from "@/hooks/useTheme";
 import { adminService } from "@/services/adminService";
-import { subscribeToProspectingRealtime } from "@/services/prospectingService";
-import type { OrgMember } from "@/types/admin";
+import type { OrgMember, OrgMemberSummary } from "@/types/admin";
 
 interface TeammateActivityModalProps {
   visible: boolean;
   member: OrgMember | null;
-  orgId?: string | null;
-  initialTab?: "companies" | "emails";
+  orgId: string | null;
   onClose: () => void;
-  onOpenInProspecting?: (member: OrgMember, tab: "companies" | "emails") => void;
 }
 
 export const TeammateActivityModal: React.FC<TeammateActivityModalProps> = ({
   visible,
   member,
   orgId,
-  initialTab,
   onClose,
-  onOpenInProspecting,
 }) => {
   const colors = useTheme();
-  const isDark = useColorScheme() === "dark";
-  const [activeTab, setActiveTab] = useState<"companies" | "emails">(
-    initialTab || "companies",
-  );
+  const colorScheme = useColorScheme();
+  const isDark = colorScheme === "dark";
+
   const [loading, setLoading] = useState(false);
-  const [companies, setCompanies] = useState<any[]>([]);
-  const [emails, setEmails] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (initialTab) {
-      setActiveTab(initialTab);
-    }
-  }, [initialTab, visible]);
-
-  const fetchActivity = useCallback(
-    async (silent = false) => {
-      if (!member) return;
-      if (!silent) {
-        setLoading(true);
-      }
-      setError(null);
-      try {
-        const [compList, emailList] = await Promise.all([
-          adminService.fetchMemberCompanies(member.user_id),
-          adminService.fetchMemberEmails(member.user_id),
-        ]);
-        setCompanies(compList || []);
-        setEmails(emailList || []);
-      } catch (err: any) {
-        setError(err?.message || "Failed to load teammate activity.");
-      } finally {
-        if (!silent) {
-          setLoading(false);
-        }
-      }
-    },
-    [member],
-  );
+  const [summary, setSummary] = useState<OrgMemberSummary | null>(null);
 
   useEffect(() => {
     if (!visible || !member) {
-      setCompanies([]);
-      setEmails([]);
+      setSummary(null);
       setError(null);
       return;
     }
 
-    void fetchActivity(false);
-
-    // Live Supabase Realtime subscription for this teammate's companies and emails
-    const unsubscribe = subscribeToProspectingRealtime(
-      () => orgId ?? null,
-      {
-        onCompanyChange: (changedCompany, eventType) => {
-          setCompanies((prev) => {
-            if (eventType === "DELETE") {
-              return prev.filter((c) => c.id !== changedCompany.id);
-            }
-            const exists = prev.some((c) => c.id === changedCompany.id);
-            if (exists) {
-              return prev.map((c) =>
-                c.id === changedCompany.id ? { ...c, ...changedCompany } : c,
-              );
-            }
-            return [changedCompany, ...prev];
-          });
-        },
-        onEmailChange: (changedEmail, eventType) => {
-          setEmails((prev) => {
-            if (eventType === "DELETE") {
-              return prev.filter((e) => e.id !== changedEmail.id);
-            }
-            const exists = prev.some((e) => e.id === changedEmail.id);
-            if (exists) {
-              return prev.map((e) =>
-                e.id === changedEmail.id ? { ...e, ...changedEmail } : e,
-              );
-            }
-            return [changedEmail, ...prev];
-          });
-        },
-        onReconnect: () => {
-          void fetchActivity(true);
-        },
-      },
-      () => member.user_id,
-    );
-
-    return () => {
-      unsubscribe();
+    let cancelled = false;
+    const loadSummary = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await adminService.fetchMemberSummary(
+          member.user_id,
+          orgId ?? undefined,
+        );
+        if (!cancelled) {
+          setSummary(data);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          const detail =
+            err?.response?.data?.detail ||
+            err?.message ||
+            "Failed to load teammate summary";
+          setError(String(detail));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
     };
-  }, [visible, member, orgId, fetchActivity]);
 
-  if (!member) {
-    return null;
-  }
+    loadSummary();
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, member, orgId]);
 
-  const memberName = member.full_name || member.email?.split("@")[0] || "Teammate";
+  if (!member) return null;
+
+  const memberName =
+    summary?.full_name ||
+    member.full_name ||
+    member.email?.split("@")[0] ||
+    "Member";
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
       <View style={styles.backdrop}>
         <View
           style={[
             styles.modalCard,
             {
-              backgroundColor: isDark ? "#14171C" : colors.background,
+              backgroundColor: colors.background,
               borderColor: colors.border,
             },
           ]}
@@ -149,242 +112,287 @@ export const TeammateActivityModal: React.FC<TeammateActivityModalProps> = ({
           {/* Header */}
           <View style={[styles.headerRow, { borderBottomColor: colors.border }]}>
             <View style={styles.headerInfo}>
-              <Text style={[styles.title, { color: colors.text }]}>Teammate Activity</Text>
+              <Text style={[styles.title, { color: colors.text }]}>
+                {memberName}&apos;s Stats &amp; Limits
+              </Text>
               <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-                {memberName} ({member.email || "No email"})
+                {summary?.email || member.email} •{" "}
+                {(summary?.role || member.role).toUpperCase()}
               </Text>
             </View>
-
-            <View style={styles.headerActions}>
-              {onOpenInProspecting && (
-                <Pressable
-                  onPress={() => onOpenInProspecting(member, activeTab)}
-                  style={({ pressed }) => [
-                    styles.openProspectingBtn,
-                    {
-                      borderColor: colors.primary,
-                      backgroundColor: "rgba(224, 138, 82, 0.1)",
-                    },
-                    pressed && { opacity: 0.75 },
-                  ]}
-                  accessibilityLabel="Open in full prospecting view"
-                >
-                  <ExternalLink size={12} color={colors.primary} />
-                  <Text style={[styles.openProspectingBtnText, { color: colors.primary }]}>
-                    Full View
-                  </Text>
-                </Pressable>
-              )}
-
-              <Pressable
-                onPress={onClose}
-                style={({ pressed }) => [
-                  styles.closeBtn,
-                  { backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)" },
-                  pressed && { opacity: 0.7 },
-                ]}
-                accessibilityLabel="Close activity modal"
-              >
-                <X size={18} color={colors.text} />
-              </Pressable>
-            </View>
-          </View>
-
-          {/* Tab Selector */}
-          <View style={[styles.tabsRow, { borderBottomColor: colors.border }]}>
             <Pressable
-              onPress={() => setActiveTab("companies")}
-              style={[
-                styles.tabBtn,
-                activeTab === "companies" && [
-                  styles.activeTabBtn,
-                  { borderBottomColor: colors.primary },
-                ],
+              onPress={onClose}
+              style={({ pressed }) => [
+                styles.closeBtn,
+                {
+                  backgroundColor: isDark
+                    ? "rgba(255,255,255,0.06)"
+                    : "rgba(0,0,0,0.05)",
+                },
+                pressed && { opacity: 0.7 },
               ]}
             >
-              <Building2
-                size={16}
-                color={activeTab === "companies" ? colors.primary : colors.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.tabText,
-                  {
-                    color:
-                      activeTab === "companies" ? colors.primary : colors.textSecondary,
-                    fontWeight: activeTab === "companies" ? "700" : "500",
-                  },
-                ]}
-              >
-                Companies ({companies.length})
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setActiveTab("emails")}
-              style={[
-                styles.tabBtn,
-                activeTab === "emails" && [
-                  styles.activeTabBtn,
-                  { borderBottomColor: colors.primary },
-                ],
-              ]}
-            >
-              <Send
-                size={16}
-                color={activeTab === "emails" ? colors.primary : colors.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.tabText,
-                  {
-                    color: activeTab === "emails" ? colors.primary : colors.textSecondary,
-                    fontWeight: activeTab === "emails" ? "700" : "500",
-                  },
-                ]}
-              >
-                Emails ({emails.length})
-              </Text>
+              <X size={20} color={colors.text} />
             </Pressable>
           </View>
 
-          {/* Content Body */}
           {loading ? (
             <View style={styles.centerState}>
               <ActivityIndicator size="large" color={colors.primary} />
               <Text style={[styles.loadingText, { color: colors.textSecondary }]}>
-                Loading activity data...
+                Loading stats from backend...
               </Text>
             </View>
           ) : error ? (
             <View style={styles.centerState}>
+              <ShieldAlert size={30} color="#EF4444" />
               <Text style={styles.errorText}>{error}</Text>
             </View>
-          ) : activeTab === "companies" ? (
-            companies.length === 0 ? (
-              <View style={styles.centerState}>
-                <Building2 size={32} color={colors.textSecondary} />
-                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                  No companies prospected by {memberName} yet.
+          ) : summary ? (
+            <ScrollView
+              contentContainerStyle={styles.scrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {/* Targeted Country */}
+              <View
+                style={[
+                  styles.sectionCard,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(255,255,255,0.03)"
+                      : colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.sectionHeader}>
+                  <Globe size={16} color={colors.primary} />
+                  <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                    Targeted Country
+                  </Text>
+                </View>
+                <Text style={[styles.countryValue, { color: colors.text }]}>
+                  {summary.targeted_country || "Not set"}
                 </Text>
               </View>
-            ) : (
-              <FlatList
-                data={companies}
-                keyExtractor={(item) => item.id}
-                contentContainerStyle={styles.listContent}
-                renderItem={({ item }) => (
+
+              {/* Companies Counts */}
+              <View
+                style={[
+                  styles.sectionCard,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(255,255,255,0.03)"
+                      : colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.sectionHeader}>
+                  <Building2 size={16} color={colors.primary} />
+                  <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                    Companies Overview
+                  </Text>
+                </View>
+
+                <View style={styles.statsGrid}>
                   <View
                     style={[
-                      styles.itemCard,
+                      styles.statBox,
                       {
-                        backgroundColor: isDark ? "rgba(255,255,255,0.03)" : colors.surface,
-                        borderColor: colors.border,
+                        borderColor: "rgba(217, 119, 6, 0.3)",
+                        backgroundColor: "rgba(217, 119, 6, 0.08)",
                       },
                     ]}
                   >
-                    <View style={styles.itemTop}>
-                      <Text style={[styles.itemName, { color: colors.text }]} numberOfLines={1}>
-                        {item.name}
-                      </Text>
-                      {item.status && (
-                        <View
-                          style={[
-                            styles.itemBadge,
-                            {
-                              backgroundColor: "rgba(224, 138, 82, 0.12)",
-                              borderColor: colors.primary,
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.itemBadgeText, { color: colors.primary }]}>
-                            {item.status}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-
-                    {item.domain && (
-                      <View style={styles.subInfoRow}>
-                        <Globe size={12} color={colors.textSecondary} />
-                        <Text style={[styles.subInfoText, { color: colors.textSecondary }]}>
-                          {item.domain}
-                        </Text>
-                      </View>
-                    )}
-
-                    {item.industry && (
-                      <Text style={[styles.metaDetail, { color: colors.textSecondary }]}>
-                        Industry: {item.industry}
-                      </Text>
-                    )}
-                  </View>
-                )}
-              />
-            )
-          ) : emails.length === 0 ? (
-            <View style={styles.centerState}>
-              <Mail size={32} color={colors.textSecondary} />
-              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                No outreach emails sent by {memberName} yet.
-              </Text>
-            </View>
-          ) : (
-            <FlatList
-              data={emails}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.listContent}
-              renderItem={({ item }) => (
-                <View
-                  style={[
-                    styles.itemCard,
-                    {
-                      backgroundColor: isDark ? "rgba(255,255,255,0.03)" : colors.surface,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <View style={styles.itemTop}>
-                    <Text style={[styles.itemName, { color: colors.text }]} numberOfLines={1}>
-                      {item.subject || "No Subject"}
+                    <Clock size={14} color="#D97706" />
+                    <Text style={[styles.statNumber, { color: "#D97706" }]}>
+                      {summary.pending_companies_count}
                     </Text>
-                    {item.status && (
-                      <View
-                        style={[
-                          styles.itemBadge,
-                          {
-                            backgroundColor: "rgba(217, 119, 6, 0.12)",
-                            borderColor: "rgba(217, 119, 6, 0.3)",
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.itemBadgeText, { color: "#D97706" }]}>
-                          {item.status}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-
-                  <View style={styles.subInfoRow}>
-                    <Mail size={12} color={colors.textSecondary} />
-                    <Text style={[styles.subInfoText, { color: colors.textSecondary }]}>
-                      To: {item.recipient_email || item.recipient_name || "Unknown"}
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      Pending
                     </Text>
                   </View>
 
-                  {item.sender_email && (
-                    <Text style={[styles.metaDetail, { color: colors.textSecondary }]}>
-                      From: {item.sender_email}
+                  <View
+                    style={[
+                      styles.statBox,
+                      {
+                        borderColor: "rgba(16, 185, 129, 0.3)",
+                        backgroundColor: "rgba(16, 185, 129, 0.08)",
+                      },
+                    ]}
+                  >
+                    <CheckCircle2 size={14} color="#10B981" />
+                    <Text style={[styles.statNumber, { color: "#10B981" }]}>
+                      {summary.approved_companies_count}
                     </Text>
-                  )}
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      Approved
+                    </Text>
+                  </View>
 
-                  <Text style={[styles.metaDetail, { color: colors.textSecondary }]}>
-                    Date: {new Date(item.created_at).toLocaleString()}
+                  <View
+                    style={[
+                      styles.statBox,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: isDark
+                          ? "rgba(255,255,255,0.02)"
+                          : "rgba(0,0,0,0.02)",
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.statNumber, { color: colors.text }]}>
+                      {summary.rejected_companies_count}
+                    </Text>
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      Rejected
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.statBox,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: isDark
+                          ? "rgba(255,255,255,0.02)"
+                          : "rgba(0,0,0,0.02)",
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.statNumber, { color: colors.text }]}>
+                      {summary.replied_companies_count}
+                    </Text>
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      Replied
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Daily Email Limit & Outreach Counts */}
+              <View
+                style={[
+                  styles.sectionCard,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(255,255,255,0.03)"
+                      : colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.sectionHeader}>
+                  <Mail size={16} color={colors.primary} />
+                  <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                    Email Quota &amp; Outreach Counts
                   </Text>
                 </View>
-              )}
-            />
-          )}
+
+                <View style={styles.quotaRow}>
+                  <Text style={[styles.quotaLabel, { color: colors.textSecondary }]}>
+                    Daily Email Limit
+                  </Text>
+                  <Text style={[styles.quotaValue, { color: colors.text }]}>
+                    {summary.daily_email_limit} / day
+                  </Text>
+                </View>
+                <View style={styles.quotaRow}>
+                  <Text style={[styles.quotaLabel, { color: colors.textSecondary }]}>
+                    Sent Today
+                  </Text>
+                  <Text style={[styles.quotaValue, { color: colors.text }]}>
+                    {summary.emails_sent_today}
+                  </Text>
+                </View>
+                <View style={styles.quotaRow}>
+                  <Text style={[styles.quotaLabel, { color: colors.textSecondary }]}>
+                    Remaining Today
+                  </Text>
+                  <Text style={[styles.quotaValue, { color: colors.primary }]}>
+                    {summary.emails_remaining_today}
+                  </Text>
+                </View>
+
+                {summary.domain_reputation && (
+                  <View style={styles.quotaRow}>
+                    <Text style={[styles.quotaLabel, { color: colors.textSecondary }]}>
+                      Domain Reputation
+                    </Text>
+                    <Text style={[styles.quotaValue, { color: colors.text }]}>
+                      {summary.domain_reputation}
+                    </Text>
+                  </View>
+                )}
+
+                <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+                <View style={styles.statsGrid}>
+                  <View
+                    style={[
+                      styles.statBox,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: isDark
+                          ? "rgba(255,255,255,0.02)"
+                          : "rgba(0,0,0,0.02)",
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.statNumber, { color: colors.text }]}>
+                      {summary.draft_emails_count}
+                    </Text>
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      Drafts
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.statBox,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: isDark
+                          ? "rgba(255,255,255,0.02)"
+                          : "rgba(0,0,0,0.02)",
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.statNumber, { color: colors.text }]}>
+                      {summary.sent_emails_count}
+                    </Text>
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      Total Sent
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.statBox,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: isDark
+                          ? "rgba(255,255,255,0.02)"
+                          : "rgba(0,0,0,0.02)",
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.statNumber, { color: colors.text }]}>
+                      {summary.replied_emails_count}
+                    </Text>
+                    <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+                      Email Replies
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              <Text style={[styles.privacyNote, { color: colors.textSecondary }]}>
+                Only aggregated counts, email limits, and targeted country are shown.
+                Company descriptions and email contents remain private.
+              </Text>
+            </ScrollView>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -399,7 +407,7 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     maxHeight: "85%",
-    minHeight: 460,
+    minHeight: 420,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     borderWidth: 1,
@@ -412,6 +420,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingBottom: 12,
     borderBottomWidth: 1,
+    marginBottom: 14,
   },
   headerInfo: {
     flex: 1,
@@ -424,50 +433,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  openProspectingBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    height: 32,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  openProspectingBtnText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
   closeBtn: {
     width: 34,
     height: 34,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-  },
-  tabsRow: {
-    flexDirection: "row",
-    borderBottomWidth: 1,
-    marginBottom: 12,
-  },
-  tabBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderBottomWidth: 2,
-    borderBottomColor: "transparent",
-  },
-  activeTabBtn: {
-    borderBottomWidth: 2,
-  },
-  tabText: {
-    fontSize: 13,
   },
   centerState: {
     padding: 40,
@@ -478,56 +449,78 @@ const styles = StyleSheet.create({
   loadingText: {
     fontSize: 13,
   },
-  emptyText: {
-    fontSize: 13,
-    textAlign: "center",
-  },
   errorText: {
     color: "#EF4444",
     fontSize: 13,
+    textAlign: "center",
   },
-  listContent: {
-    paddingBottom: 24,
+  scrollContent: {
+    paddingBottom: 28,
+    gap: 12,
   },
-  itemCard: {
-    padding: 12,
+  sectionCard: {
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 10,
+  },
+  sectionTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  countryValue: {
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  statsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  statBox: {
+    flexGrow: 1,
+    minWidth: "45%",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1,
-    marginBottom: 8,
-  },
-  itemTop: {
-    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: 3,
   },
-  itemName: {
-    fontSize: 14,
-    fontWeight: "600",
-    flex: 1,
-  },
-  itemBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 1,
-    marginLeft: 8,
-  },
-  itemBadgeText: {
-    fontSize: 10,
+  statNumber: {
+    fontSize: 20,
     fontWeight: "700",
-    textTransform: "uppercase",
   },
-  subInfoRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 4,
-  },
-  subInfoText: {
-    fontSize: 12,
-  },
-  metaDetail: {
+  statLabel: {
     fontSize: 11,
-    marginTop: 3,
+    fontWeight: "600",
+  },
+  quotaRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 4,
+  },
+  quotaLabel: {
+    fontSize: 13,
+  },
+  quotaValue: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  divider: {
+    height: 1,
+    marginVertical: 10,
+  },
+  privacyNote: {
+    fontSize: 11,
+    textAlign: "center",
+    paddingHorizontal: 8,
+    marginTop: 2,
   },
 });

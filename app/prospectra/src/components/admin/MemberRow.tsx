@@ -11,10 +11,8 @@ import {
 import {
   ArrowDown,
   ArrowUp,
-  Building2,
+  BarChart3,
   Crown,
-  Eye,
-  Mail,
   Shield,
   Trash2,
   User,
@@ -30,8 +28,7 @@ interface MemberRowProps {
   isActionLoading: boolean;
   onChangeRole: (userId: string, newRole: OrgRole) => Promise<any>;
   onRemoveMember: (userId: string) => Promise<any>;
-  onViewActivity: (member: OrgMember, initialTab?: "companies" | "emails") => void;
-  onNavigateToProspecting?: (member: OrgMember, tab: "companies" | "emails") => void;
+  onViewActivity: (member: OrgMember) => void;
 }
 
 export const MemberRow: React.FC<MemberRowProps> = ({
@@ -42,7 +39,6 @@ export const MemberRow: React.FC<MemberRowProps> = ({
   onChangeRole,
   onRemoveMember,
   onViewActivity,
-  onNavigateToProspecting,
 }) => {
   const colors = useTheme();
   const isDark = useColorScheme() === "dark";
@@ -55,10 +51,15 @@ export const MemberRow: React.FC<MemberRowProps> = ({
     .slice(0, 2)
     .toUpperCase();
 
-  const canViewData = member.allowed_actions?.includes("view_data");
+  const canViewData =
+    member.allowed_actions?.includes("view_summary") ||
+    member.allowed_actions?.includes("view_companies") ||
+    member.allowed_actions?.includes("view_data");
   const canPromote = member.allowed_actions?.includes("promote_to_founder");
   const canDemote = member.allowed_actions?.includes("demote_to_member");
-  const canRemove = member.allowed_actions?.includes("remove");
+  const canRemove =
+    member.allowed_actions?.includes("remove_member") ||
+    member.allowed_actions?.includes("remove");
 
   const handlePromote = () => {
     const isOwnerActor = actor?.is_owner;
@@ -238,57 +239,23 @@ export const MemberRow: React.FC<MemberRowProps> = ({
           ) : (
             <>
               {canViewData && (
-                <>
-                  <Pressable
-                    onPress={() =>
-                      onNavigateToProspecting
-                        ? onNavigateToProspecting(member, "companies")
-                        : onViewActivity(member, "companies")
-                    }
-                    style={({ pressed }) => [
-                      styles.actionBtn,
-                      { borderColor: colors.border },
-                      pressed && { opacity: 0.7 },
-                    ]}
-                    accessibilityLabel="Show companies prospected by teammate"
-                  >
-                    <Building2 size={13} color={colors.text} />
-                    <Text style={[styles.actionBtnText, { color: colors.text }]}>Companies</Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() =>
-                      onNavigateToProspecting
-                        ? onNavigateToProspecting(member, "emails")
-                        : onViewActivity(member, "emails")
-                    }
-                    style={({ pressed }) => [
-                      styles.actionBtn,
-                      {
-                        borderColor: colors.primary,
-                        backgroundColor: "rgba(224, 138, 82, 0.08)",
-                      },
-                      pressed && { opacity: 0.7 },
-                    ]}
-                    accessibilityLabel="Show outreach emails sent by teammate"
-                  >
-                    <Mail size={13} color={colors.primary} />
-                    <Text style={[styles.actionBtnText, { color: colors.primary }]}>Emails</Text>
-                  </Pressable>
-
-                  <Pressable
-                    onPress={() => onViewActivity(member)}
-                    style={({ pressed }) => [
-                      styles.actionBtn,
-                      { borderColor: colors.border },
-                      pressed && { opacity: 0.7 },
-                    ]}
-                    accessibilityLabel="View teammate activity modal"
-                  >
-                    <Eye size={13} color={colors.textSecondary} />
-                    <Text style={[styles.actionBtnText, { color: colors.textSecondary }]}>Activity</Text>
-                  </Pressable>
-                </>
+                <Pressable
+                  onPress={() => onViewActivity(member)}
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    {
+                      borderColor: colors.primary,
+                      backgroundColor: "rgba(224, 138, 82, 0.08)",
+                    },
+                    pressed && { opacity: 0.7 },
+                  ]}
+                  accessibilityLabel="View teammate stats and limits"
+                >
+                  <BarChart3 size={13} color={colors.primary} />
+                  <Text style={[styles.actionBtnText, { color: colors.primary }]}>
+                    Stats &amp; Limits
+                  </Text>
+                </Pressable>
               )}
 
               {canPromote && (

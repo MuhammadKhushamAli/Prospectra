@@ -555,6 +555,9 @@ export default function ProspectingScreen() {
             void sendMobileJobNotification("Company Search Failed", errMsg);
           }
         } else if (event.task_name === "write_email_arq_task") {
+          if (event.user_id && currentUserId && event.user_id !== currentUserId) {
+            return;
+          }
           if (event.status === "started") {
             void sendMobileJobNotification(
               "Email Generation Started",
@@ -576,6 +579,9 @@ export default function ProspectingScreen() {
             void loadData();
           }
         } else if (event.task_name === "send_email_arq_task") {
+          if (event.user_id && currentUserId && event.user_id !== currentUserId) {
+            return;
+          }
           if (event.status === "started") {
             setEmails((prev) =>
               prev.map((e) =>
@@ -661,6 +667,9 @@ export default function ProspectingScreen() {
           event.task_name === "email_reply_detected" ||
           event.task_name === "check_email_replies_arq_task"
         ) {
+          if (event.user_id && currentUserId && event.user_id !== currentUserId) {
+            return;
+          }
           if (event.status === "done") {
             if (event.task_name === "email_reply_detected") {
               const updateWithReply = (e: EmailProspect): EmailProspect => {

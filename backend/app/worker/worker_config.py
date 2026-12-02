@@ -175,6 +175,7 @@ async def write_email_arq_task(
         job_id=job_id,
         redis_conn=redis_conn,
         org_id=org_id,
+        user_id=user_id,
     )
     if precheck_status is not None:
         return precheck_status
@@ -204,6 +205,7 @@ async def write_email_arq_task(
                 job_id=job_id,
                 task_name="write_email_arq_task",
                 org_id=org_id,
+                user_id=user_id,
                 company_id=target_company_id,
                 message="Outreach email generation failed.",
                 error=err_msg,
@@ -214,6 +216,7 @@ async def write_email_arq_task(
             job_id=job_id,
             task_name="write_email_arq_task",
             org_id=org_id,
+            user_id=user_id,
             company_id=target_company_id,
             message=(
                 "Outreach email regenerated with your feedback!"
@@ -228,6 +231,7 @@ async def write_email_arq_task(
             job_id=job_id,
             task_name="write_email_arq_task",
             org_id=org_id,
+            user_id=user_id,
             company_id=target_company_id,
             message="Outreach email generation timed out or was cancelled. Please try again.",
             error="TimeoutError",
@@ -241,6 +245,7 @@ async def write_email_arq_task(
             job_id=job_id,
             task_name="write_email_arq_task",
             org_id=org_id,
+            user_id=user_id,
             company_id=target_company_id,
             message="Outreach email generation failed. Please try again.",
             error=str(exc),
@@ -257,6 +262,7 @@ async def send_email_arq_task(
     recipient_emails: list[str] | None = None,
     custom_subject: str | None = None,
     custom_body: str | None = None,
+    user_id: str | None = None,
 ) -> str:
     """ARQ job: Send an outreach email via SMTP, update DB records, and fire webhook."""
     from app.email.service import send_company_outreach_email
@@ -265,7 +271,7 @@ async def send_email_arq_task(
     redis_conn = ctx.get("redis")
     logger.info(
         f"[ARQ WORKER] Picked up job '{job_id}' -> send_email_arq_task "
-        f"(org_id={org_id}, email_id={email_id}, company_id={company_id})"
+        f"(org_id={org_id}, email_id={email_id}, company_id={company_id}, user_id={user_id})"
     )
 
     await update_job_status(
@@ -280,6 +286,7 @@ async def send_email_arq_task(
         job_id=job_id,
         task_name="send_email_arq_task",
         redis_conn=redis_conn,
+        user_id=user_id,
         company_id=company_id,
         email_id=email_id,
         cleanup_coro_factory=lambda: revert_email_to_draft_safe(email_id),
@@ -291,6 +298,7 @@ async def send_email_arq_task(
         result = await send_company_outreach_email(
             org_id=org_id,
             email_id=email_id,
+            user_id=user_id,
             company_id=company_id,
             recipient_emails=recipient_emails,
             custom_subject=custom_subject,
@@ -300,6 +308,7 @@ async def send_email_arq_task(
             job_id=job_id,
             task_name="send_email_arq_task",
             org_id=org_id,
+            user_id=user_id,
             company_id=company_id,
             email_id=email_id,
             message=result.message,
@@ -311,6 +320,7 @@ async def send_email_arq_task(
             job_id=job_id,
             task_name="send_email_arq_task",
             org_id=org_id,
+            user_id=user_id,
             company_id=company_id,
             email_id=email_id,
             message="Outreach email dispatch timed out or was cancelled. Please try again.",
@@ -325,6 +335,7 @@ async def send_email_arq_task(
             job_id=job_id,
             task_name="send_email_arq_task",
             org_id=org_id,
+            user_id=user_id,
             company_id=company_id,
             email_id=email_id,
             message=f"Failed to send outreach email: {exc}",

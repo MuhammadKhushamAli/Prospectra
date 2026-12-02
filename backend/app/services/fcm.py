@@ -12,13 +12,18 @@ import httpx
 import jwt
 
 from app.services.supabase import get_supabase_client
-from app.utils.constants.db_tables import USER_FCM_TOKENS_TABLE
+from app.utils.constants.db_tables import (
+    COMPANIES_TABLE,
+    EMAILS_TABLE,
+    USER_FCM_TOKENS_TABLE,
+)
 
 logger = logging.getLogger(__name__)
 
 FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 GOOGLE_OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 FCM_CHANNEL_ID = "prospectra-jobs"
+_ORG_WIDE_FCM_TASKS = frozenset({"org_verification_check"})
 
 _cached_access_token: str | None = None
 _cached_token_expires_at: float = 0.0
@@ -193,8 +198,50 @@ async def _delete_stale_fcm_tokens(supabase: Any, stale_tokens: list[str]) -> No
         logger.warning("[FCM] Failed deleting stale token(s): %s", exc)
 
 
+async def _resolve_target_user_id(
+    supabase: Any,
+    payload: dict[str, Any],
+) -> str | None:
+    """Resolve the owning user_id for a webhook payload (from payload, emails, or companies)."""
+    explicit = str(payload.get("user_id") or "").strip()
+    if explicit:
+        return explicit
+
+    email_id = str(payload.get("email_id") or "").strip()
+    if email_id:
+        try:
+            em_res = await (
+                supabase.table(EMAILS_TABLE)
+                .select("sent_by_user_id")
+                .eq("id", email_id)
+                .limit(1)
+                .execute()
+            )
+            if em_res and em_res.data and em_res.data[0].get("sent_by_user_id"):
+                return str(em_res.data[0]["sent_by_user_id"]).strip()
+        except Exception:
+            pass
+
+    company_id = str(payload.get("company_id") or "").strip()
+    if company_id:
+        try:
+            comp_res = await (
+                supabase.table(COMPANIES_TABLE)
+                .select("discovered_by_user_id")
+                .eq("id", company_id)
+                .limit(1)
+                .execute()
+            )
+            if comp_res and comp_res.data and comp_res.data[0].get("discovered_by_user_id"):
+                return str(comp_res.data[0]["discovered_by_user_id"]).strip()
+        except Exception:
+            pass
+
+    return None
+
+
 async def send_fcm_for_webhook_payload(payload: dict[str, Any]) -> int:
-    """Send FCM HTTP v1 push notifications to registered devices for the webhook's org/user."""
+    """Send FCM HTTP v1 push notifications strictly to the target user's registered devices."""
     formatted = format_webhook_fcm_notification(payload)
     if not formatted:
         return 0
@@ -214,16 +261,27 @@ async def send_fcm_for_webhook_payload(payload: dict[str, Any]) -> int:
     org_id = str(payload.get("org_id") or "").strip()
     if not org_id:
         return 0
-    target_user_id = str(payload.get("user_id") or "").strip() or None
+
+    task_name = str(payload.get("task_name") or "").strip()
 
     try:
         supabase = await get_supabase_client()
+        target_user_id = await _resolve_target_user_id(supabase, payload)
+
+        # Never leak user-specific notifications to other org members when user_id cannot be resolved
+        if not target_user_id and task_name not in _ORG_WIDE_FCM_TASKS:
+            logger.debug(
+                "[FCM] Skipping notification for task=%s (no target user_id resolved).",
+                task_name,
+            )
+            return 0
+
         query = (
             supabase.table(USER_FCM_TOKENS_TABLE)
             .select("fcm_token")
             .eq("org_id", org_id)
         )
-        if target_user_id:
+        if target_user_id and task_name not in _ORG_WIDE_FCM_TASKS:
             query = query.eq("user_id", target_user_id)
 
         res = await query.execute()

@@ -111,6 +111,7 @@ async def precheck_company_and_email_for_writer(
     job_id: str,
     redis_conn: Any | None = None,
     org_id: str | None = None,
+    user_id: str | None = None,
 ) -> str | None:
     """Return 'not_done' if company is rejected, 'done' if email already exists, or None to proceed."""
     try:
@@ -129,6 +130,7 @@ async def precheck_company_and_email_for_writer(
                 job_id=job_id,
                 task_name="write_email_arq_task",
                 org_id=org_id,
+                user_id=user_id,
                 company_id=target_company_id,
                 message="Company is rejected. Email generation is not allowed.",
                 error="Company is rejected. Email generation is not allowed.",
@@ -153,6 +155,7 @@ async def precheck_company_and_email_for_writer(
                 job_id=job_id,
                 task_name="write_email_arq_task",
                 org_id=org_id,
+                user_id=user_id,
                 company_id=target_company_id,
                 message="Outreach email draft already exists and is ready for review.",
                 redis_conn=redis_conn,
