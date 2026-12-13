@@ -39,12 +39,17 @@ export interface RealtimeContactRow {
 }
 
 export function mapContactRow(row: any): RealtimeContactRow {
+  const cleanEmail = typeof row.email === "string" ? row.email.trim() : "";
   return {
     id: row.id,
     company_id: row.company_id,
-    email: row.email,
+    email: cleanEmail,
     email_of: row.role || "Contact",
-    is_verified: row.is_reachable === "safe" || row.is_reachable === "valid",
+    is_verified:
+      Boolean(row.verified_at) ||
+      row.is_reachable === "safe" ||
+      row.is_reachable === "valid" ||
+      row.is_reachable === "mx_verified",
     first_name: row.name ? String(row.name).split(" ")[0] : null,
     last_name: row.name ? String(row.name).split(" ").slice(1).join(" ") : null,
     is_reachable: row.is_reachable,
@@ -95,7 +100,18 @@ export function mapCompanyRow(r: any, contactsMap?: Map<string, any[]>): Company
       : r.raw_signals?.digital_features || [];
   const aboutText = r.about_text || r.raw_signals?.about_text || null;
 
-  const contacts = contactsMap?.get(r.id) || (Array.isArray(r.emails) ? r.emails : undefined);
+  const fromMap = contactsMap?.get(r.id);
+  const fromEmbedded = Array.isArray(r.contacts)
+    ? r.contacts.filter((c: any) => c && typeof c.email === "string" && c.email.trim()).map(mapContactRow)
+    : [];
+  const contacts =
+    fromMap && fromMap.length > 0
+      ? fromMap
+      : fromEmbedded.length > 0
+        ? fromEmbedded
+        : Array.isArray(r.emails)
+          ? r.emails
+          : undefined;
 
   return {
     id: r.id,
@@ -164,6 +180,11 @@ export function mapEmailRow(
       ? r.reply_count
       : replies.length;
 
+  const joinedContactEmail =
+    typeof r.contacts?.email === "string" && r.contacts.email.trim()
+      ? r.contacts.email.trim()
+      : undefined;
+
   return {
     id: r.id,
     company_id: r.company_id,
@@ -172,8 +193,8 @@ export function mapEmailRow(
     sent_by_user_id: r.sent_by_user_id || r.user_id,
     user_id: r.sent_by_user_id || r.user_id,
     from_email: r.from_email || "outreach@prospectra.com",
-    to_email: r.recipient_email || r.to_email || "prospect@target.com",
-    recipient_email: r.recipient_email || r.to_email,
+    to_email: r.recipient_email || r.to_email || joinedContactEmail || "prospect@target.com",
+    recipient_email: r.recipient_email || r.to_email || joinedContactEmail,
     recipient_emails: Array.isArray(r.recipient_emails) ? r.recipient_emails : undefined,
     message_id: r.message_id,
     reply_snippet: r.reply_snippet,
@@ -339,30 +360,87 @@ export function subscribeToProspectingRealtime(
   };
 }
 
+export async function fetchContactsForCompany(
+  companyId: string,
+): Promise<RealtimeContactRow[]> {
+  if (!companyId) return [];
+
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from(TABLES.CONTACTS)
+      .select("*")
+      .eq("company_id", companyId);
+
+    if (error) {
+      console.warn("Failed to fetch contacts for company:", companyId, error.message);
+      return [];
+    }
+
+    const deduped: RealtimeContactRow[] = [];
+    const seen = new Set<string>();
+    for (const row of data || []) {
+      if (!row || typeof row.email !== "string" || !row.email.trim()) continue;
+      const mapped = mapContactRow(row);
+      const key = mapped.email.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        deduped.push(mapped);
+      }
+    }
+    return deduped;
+  } catch (err: any) {
+    console.warn("Failed to fetch contacts for company:", companyId, err?.message || err);
+    return [];
+  }
+}
+
 async function fetchContactsMap(
   supabase: any,
   companyIds: string[],
 ): Promise<Map<string, any[]>> {
   const map = new Map<string, any[]>();
-  if (!companyIds || companyIds.length === 0) return map;
+  const uniqueIds = Array.from(new Set((companyIds || []).filter(Boolean)));
+  if (uniqueIds.length === 0) return map;
 
-  try {
-    const { data } = await supabase
-      .from(TABLES.CONTACTS)
-      .select("*")
-      .in("company_id", companyIds);
+  const CHUNK_SIZE = 40;
+  const seenPerCompany = new Map<string, Set<string>>();
 
-    if (data) {
-      for (const row of data) {
-        const cId = row.company_id;
-        if (!map.has(cId)) {
-          map.set(cId, []);
-        }
-        map.get(cId)!.push(mapContactRow(row));
+  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+    try {
+      const { data, error } = await supabase
+        .from(TABLES.CONTACTS)
+        .select("*")
+        .in("company_id", chunk);
+
+      if (error) {
+        console.warn("Failed to fetch contacts chunk:", error.message);
+        continue;
       }
+
+      if (data) {
+        for (const row of data) {
+          const cId = row.company_id;
+          if (!cId || typeof row.email !== "string" || !row.email.trim()) continue;
+          const mapped = mapContactRow(row);
+          const cleanEmail = mapped.email.toLowerCase();
+          if (!seenPerCompany.has(cId)) {
+            seenPerCompany.set(cId, new Set());
+          }
+          const seenEmails = seenPerCompany.get(cId)!;
+          if (seenEmails.has(cleanEmail)) continue;
+          seenEmails.add(cleanEmail);
+
+          if (!map.has(cId)) {
+            map.set(cId, []);
+          }
+          map.get(cId)!.push(mapped);
+        }
+      }
+    } catch (err: any) {
+      console.warn("Failed to fetch contacts chunk:", err?.message || err);
     }
-  } catch {
-    // Non-fatal if contacts table query is restricted
   }
 
   return map;
@@ -436,25 +514,49 @@ export async function fetchProspectingData(
   );
 
   // Query emails specifically sent by effectiveUserId in this organization
-  const { data: emailRows } = await supabase
+  let emailRows: any[] | null = null;
+  const emailQueryWithContacts = await supabase
     .from(TABLES.EMAILS)
-    .select("*, companies(name, domain)")
+    .select("*, companies(name, domain), contacts(email, name, role, is_reachable, verified_at)")
     .eq(DB_KEYS.SENT_BY_ORG_ID, orgId)
     .eq(DB_KEYS.SENT_BY_USER_ID, effectiveUserId)
     .order(DB_KEYS.CREATED_AT, { ascending: false });
+
+  if (!emailQueryWithContacts.error) {
+    emailRows = emailQueryWithContacts.data;
+  } else {
+    const fallbackEmailQuery = await supabase
+      .from(TABLES.EMAILS)
+      .select("*, companies(name, domain)")
+      .eq(DB_KEYS.SENT_BY_ORG_ID, orgId)
+      .eq(DB_KEYS.SENT_BY_USER_ID, effectiveUserId)
+      .order(DB_KEYS.CREATED_AT, { ascending: false });
+    emailRows = fallbackEmailQuery.data;
+  }
 
   // Query companies discovered by effectiveUserId in this organization
   let compRows: any[] = [];
   try {
     const directQuery = await supabase
       .from(TABLES.COMPANIES)
-      .select("*")
+      .select("*, contacts(*)")
       .eq(DB_KEYS.ORG_ID, orgId)
       .eq("discovered_by_user_id", effectiveUserId)
       .order(DB_KEYS.CREATED_AT, { ascending: false });
 
     if (!directQuery.error && directQuery.data) {
       compRows = directQuery.data;
+    } else {
+      const fallbackCompQuery = await supabase
+        .from(TABLES.COMPANIES)
+        .select("*")
+        .eq(DB_KEYS.ORG_ID, orgId)
+        .eq("discovered_by_user_id", effectiveUserId)
+        .order(DB_KEYS.CREATED_AT, { ascending: false });
+
+      if (!fallbackCompQuery.error && fallbackCompQuery.data) {
+        compRows = fallbackCompQuery.data;
+      }
     }
   } catch {
     // Non-fatal; continue to merge email-linked companies below
@@ -472,21 +574,34 @@ export async function fetchProspectingData(
     );
 
     if (missingCompanyIds.length > 0) {
-      const { data: linkedComps } = await supabase
+      const linkedQuery = await supabase
         .from(TABLES.COMPANIES)
-        .select("*")
+        .select("*, contacts(*)")
         .eq(DB_KEYS.ORG_ID, orgId)
         .in(DB_KEYS.ID, missingCompanyIds)
         .order(DB_KEYS.CREATED_AT, { ascending: false });
 
-      if (linkedComps && linkedComps.length > 0) {
-        compRows = [...compRows, ...linkedComps];
+      if (!linkedQuery.error && linkedQuery.data && linkedQuery.data.length > 0) {
+        compRows = [...compRows, ...linkedQuery.data];
+      } else {
+        const fallbackLinked = await supabase
+          .from(TABLES.COMPANIES)
+          .select("*")
+          .eq(DB_KEYS.ORG_ID, orgId)
+          .in(DB_KEYS.ID, missingCompanyIds)
+          .order(DB_KEYS.CREATED_AT, { ascending: false });
+
+        if (fallbackLinked.data && fallbackLinked.data.length > 0) {
+          compRows = [...compRows, ...fallbackLinked.data];
+        }
       }
     }
   }
 
-  const compIds = (compRows || []).map((c: any) => c.id).filter(Boolean);
-  const contactsMap = await fetchContactsMap(supabase, compIds);
+  const missingContactCompIds = (compRows || [])
+    .filter((c: any) => c?.id && !(Array.isArray(c.contacts) && c.contacts.length > 0))
+    .map((c: any) => c.id);
+  const contactsMap = await fetchContactsMap(supabase, missingContactCompIds);
 
   const companies: CompanyProspect[] = (compRows || []).map((r: any) =>
     mapCompanyRow(r, contactsMap),

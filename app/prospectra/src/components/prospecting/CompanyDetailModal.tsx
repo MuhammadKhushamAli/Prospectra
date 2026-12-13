@@ -43,6 +43,10 @@ import { useTheme } from "../../hooks/useTheme";
 import type { CompanyDetailModalProps, CompanyProspect } from "../../types/prospecting";
 
 import {
+  fetchContactsForCompany,
+  type RealtimeContactRow,
+} from "../../services/prospectingService";
+import {
   extractSelectableEmails,
   type SelectableCompanyEmail,
 } from "../../helpers/prospecting/companyModalHelpers";
@@ -63,10 +67,43 @@ export default function CompanyDetailModal({
   const [isAccepting, setIsAccepting] = useState(false);
   const [isRejecting, setIsRejecting] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [fetchedContacts, setFetchedContacts] = useState<RealtimeContactRow[]>([]);
+
+  useEffect(() => {
+    if (!visible || !company?.id) {
+      setFetchedContacts([]);
+      return;
+    }
+
+    if (company.emails && company.emails.length > 0) {
+      setFetchedContacts([]);
+      return;
+    }
+
+    let cancelled = false;
+    fetchContactsForCompany(company.id).then((rows) => {
+      if (!cancelled) {
+        setFetchedContacts(rows);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, company?.id, company?.emails]);
+
+  const effectiveCompany = useMemo(() => {
+    if (!company) return null;
+    if (company.emails && company.emails.length > 0) return company;
+    if (fetchedContacts.length > 0) {
+      return { ...company, emails: fetchedContacts };
+    }
+    return company;
+  }, [company, fetchedContacts]);
 
   const availableEmails = useMemo(
-    () => extractSelectableEmails(company),
-    [company?.id, company?.domain, company?.emails, company?.raw_signals],
+    () => extractSelectableEmails(effectiveCompany),
+    [effectiveCompany],
   );
 
   if (!company) return null;
@@ -181,7 +218,7 @@ export default function CompanyDetailModal({
   const servicesOffered = company.services_offered || [];
   const digitalFeatures = company.digital_features || [];
   const aboutText = company.about_text;
-  const emails = company.emails || [];
+  const emails = effectiveCompany?.emails || [];
 
   const formattedDate = company.created_at
     ? new Date(company.created_at).toLocaleDateString(undefined, {

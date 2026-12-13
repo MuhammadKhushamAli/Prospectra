@@ -43,6 +43,7 @@ import { updateUserSelectedCountry } from "../../services/profileService";
 import {
   dedupeEmailsByCompany,
   ensureMobileNotificationPermissions,
+  fetchContactsForCompany,
   fetchProspectingData,
   fetchJobStatus,
   initiateCompanyFinder,
@@ -54,6 +55,7 @@ import {
   updateCompanyStatusInDb,
   updateEmailContentInDb,
   updateEmailStatusInDb,
+  type RealtimeContactRow,
 } from "../../services/prospectingService";
 import type {
   CompanyFilter,
@@ -308,6 +310,8 @@ export default function ProspectingScreen() {
     companiesRef.current = companies;
   }, [companies]);
 
+  const pendingContactsRef = useRef<Map<string, RealtimeContactRow[]>>(new Map());
+
   // Silent foreground catch-up sync when returning from background (no manual refresh required)
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState) => {
@@ -396,28 +400,107 @@ export default function ProspectingScreen() {
       () => orgIdRef.current,
       {
         onCompanyChange: (changedCompany, eventType) => {
+          let hydratedCompany = changedCompany;
+          let shouldFetchContacts = false;
+
+          if (eventType !== "DELETE") {
+            const buffered = pendingContactsRef.current.get(changedCompany.id);
+            if (buffered && buffered.length > 0) {
+              let mergedEmails = hydratedCompany.emails;
+              for (const item of buffered) {
+                mergedEmails = mergeContactIntoList(mergedEmails, item, "INSERT");
+              }
+              hydratedCompany = { ...hydratedCompany, emails: mergedEmails };
+              pendingContactsRef.current.delete(changedCompany.id);
+            }
+
+            const existsInState = companiesRef.current.some(
+              (c) => c.id === changedCompany.id,
+            );
+            if (
+              !existsInState &&
+              (!hydratedCompany.emails || hydratedCompany.emails.length === 0)
+            ) {
+              shouldFetchContacts = true;
+            }
+          }
+
           setCompanies((prev) => {
             if (eventType === "DELETE") {
+              pendingContactsRef.current.delete(changedCompany.id);
               return prev.filter((c) => c.id !== changedCompany.id);
             }
-            const exists = prev.some((c) => c.id === changedCompany.id);
+            const exists = prev.some((c) => c.id === hydratedCompany.id);
             if (exists) {
               return prev.map((c) =>
-                c.id === changedCompany.id
-                  ? mergeCompanyUpdate(c, changedCompany)
+                c.id === hydratedCompany.id
+                  ? mergeCompanyUpdate(c, hydratedCompany)
                   : c,
               );
             }
-            return [changedCompany, ...prev];
+            return [hydratedCompany, ...prev];
           });
 
           setSelectedCompany((prev) => {
             if (!prev || prev.id !== changedCompany.id) return prev;
             if (eventType === "DELETE") return null;
-            return mergeCompanyUpdate(prev, changedCompany);
+            return mergeCompanyUpdate(prev, hydratedCompany);
           });
+
+          if (shouldFetchContacts) {
+            void fetchContactsForCompany(changedCompany.id).then((fetched) => {
+              if (!fetched || fetched.length === 0) return;
+              const applyFetched = (existingEmails: CompanyProspect["emails"]) => {
+                let nextEmails = existingEmails;
+                for (const item of fetched) {
+                  nextEmails = mergeContactIntoList(nextEmails, item, "INSERT");
+                }
+                return nextEmails;
+              };
+              setCompanies((prev) =>
+                prev.map((c) =>
+                  c.id === changedCompany.id
+                    ? { ...c, emails: applyFetched(c.emails) }
+                    : c,
+                ),
+              );
+              setSelectedCompany((prev) =>
+                prev && prev.id === changedCompany.id
+                  ? { ...prev, emails: applyFetched(prev.emails) }
+                  : prev,
+              );
+            });
+          }
         },
         onContactChange: (contact, eventType) => {
+          const companyInState = companiesRef.current.some(
+            (c) => c.id === contact.company_id,
+          );
+          if (!companyInState) {
+            const existingBuffered =
+              pendingContactsRef.current.get(contact.company_id) || [];
+            const targetLower = contact.email.trim().toLowerCase();
+            if (eventType === "DELETE") {
+              const filtered = existingBuffered.filter(
+                (item) => item.email.trim().toLowerCase() !== targetLower,
+              );
+              if (filtered.length > 0) {
+                pendingContactsRef.current.set(contact.company_id, filtered);
+              } else {
+                pendingContactsRef.current.delete(contact.company_id);
+              }
+            } else {
+              const idx = existingBuffered.findIndex(
+                (item) => item.email.trim().toLowerCase() === targetLower,
+              );
+              const updatedBuffered =
+                idx >= 0
+                  ? existingBuffered.map((item, i) => (i === idx ? contact : item))
+                  : [...existingBuffered, contact];
+              pendingContactsRef.current.set(contact.company_id, updatedBuffered);
+            }
+          }
+
           setCompanies((prev) =>
             prev.map((c) =>
               c.id === contact.company_id

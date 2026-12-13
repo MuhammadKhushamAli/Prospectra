@@ -35,6 +35,10 @@ import { tokens } from "../../constants/theme";
 import { useTheme } from "../../hooks/useTheme";
 import { extractSelectableEmails } from "./CompanyDetailModal";
 import { formatQuotaResetLabel } from "./EmailSendQuotaBanner";
+import {
+  fetchContactsForCompany,
+  type RealtimeContactRow,
+} from "../../services/prospectingService";
 import type { EmailDetailModalProps } from "../../types/prospecting";
 
 export default function EmailDetailModal({
@@ -61,6 +65,40 @@ export default function EmailDetailModal({
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [feedbackText, setFeedbackText] = useState("");
+  const [fetchedContacts, setFetchedContacts] = useState<RealtimeContactRow[]>([]);
+  const [isLoadingContacts, setIsLoadingContacts] = useState(false);
+
+  useEffect(() => {
+    if (!visible || !email?.company_id) {
+      setFetchedContacts([]);
+      setIsLoadingContacts(false);
+      return;
+    }
+
+    if (extractSelectableEmails(associatedCompany || null).length > 0) {
+      setFetchedContacts([]);
+      setIsLoadingContacts(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingContacts(true);
+    fetchContactsForCompany(email.company_id)
+      .then((rows) => {
+        if (!cancelled) {
+          setFetchedContacts(rows);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingContacts(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, email?.company_id, associatedCompany?.emails]);
 
   useEffect(() => {
     if (email) {
@@ -73,6 +111,24 @@ export default function EmailDetailModal({
   const availableRecipients = useMemo(() => {
     const list = extractSelectableEmails(associatedCompany || null);
     const seen = new Set(list.map((l) => l.email.toLowerCase()));
+
+    // Merge on-demand hydrated contacts from public.contacts
+    for (const contact of fetchedContacts) {
+      const clean = contact.email?.trim()?.toLowerCase();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        const nameParts = [contact.first_name, contact.last_name]
+          .filter(Boolean)
+          .join(" ")
+          .trim();
+        list.push({
+          email: contact.email.trim(),
+          name: nameParts || undefined,
+          role: contact.email_of || "Contact",
+          isVerified: contact.is_verified,
+        });
+      }
+    }
 
     // Also include any recipient_emails already recorded on this email
     if (email?.recipient_emails && Array.isArray(email.recipient_emails)) {
@@ -95,7 +151,13 @@ export default function EmailDetailModal({
       list.push({ email: singleRec, role: "Target Contact" });
     }
     return list;
-  }, [associatedCompany, email?.to_email, email?.recipient_email, email?.recipient_emails]);
+  }, [
+    associatedCompany,
+    fetchedContacts,
+    email?.to_email,
+    email?.recipient_email,
+    email?.recipient_emails,
+  ]);
 
   const [selectedRecipients, setSelectedRecipients] = useState<Set<string>>(
     new Set(),
@@ -696,7 +758,11 @@ export default function EmailDetailModal({
                     { color: colors.textSecondary },
                   ]}
                 >
-                  {email.to_email || "No direct contact email resolved yet."}
+                  {isLoadingContacts
+                    ? "Loading target contacts..."
+                    : email.to_email && email.to_email !== "prospect@target.com"
+                      ? email.to_email
+                      : "No direct contact email resolved yet."}
                 </Text>
               )}
             </View>
